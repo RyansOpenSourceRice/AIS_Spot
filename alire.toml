@@ -19,7 +19,7 @@ gnatprove = "^16.1.0"
 aunit = "^26.0.0"
 
 [[pins]]
-spark_bits = { url='https://github.com/RyansOpenSourceRice/spark-bits.git' }
+spark_bits = { url='https://github.com/RyansOpenSourceRice/spark-bits.git', commit='01692eebd6458c8bc973158135998e1ee0564a03' }
 
 [[actions]]
 type = "test"
