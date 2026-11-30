@@ -83,8 +83,9 @@ exceptions on any API path.
 
 ## 6. Verification
 
-`alr build`, `alr test` (AUnit: 49 checks — NMEA, reassembly, one
-vector per type 1-27), `examples.gpr`,
+`alr build`, `alr test` (AUnit: 52 checks — NMEA, reassembly, one
+vector per type 1-27, DAC/FID-structured 6/8 goldens, live-corpus
+unknown triples), `examples.gpr`,
 `gnatprove --mode=silver --level=2 --checks-as-errors=on` with zero
 unproved checks.
 

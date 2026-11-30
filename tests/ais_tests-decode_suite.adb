@@ -55,6 +55,9 @@ package body Ais_Tests.Decode_Suite is
    procedure Test_Truncated (T : in out Test_Cases.Test_Case'Class);
    procedure Test_Bad_Char (T : in out Test_Cases.Test_Case'Class);
    procedure Test_Helpers (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Struct6 (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Struct8 (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Unknown (T : in out Test_Cases.Test_Case'Class);
 
    overriding function Name (T : Test) return Message_String is
    begin
@@ -103,6 +106,12 @@ package body Ais_Tests.Decode_Suite is
         (T, Test_Bad_Char'Access, "bad armor char rejected");
       Registration.Register_Routine
         (T, Test_Helpers'Access, "degree helpers and aux check");
+      Registration.Register_Routine
+        (T, Test_Struct6'Access, "structured type 6 goldens");
+      Registration.Register_Routine
+        (T, Test_Struct8'Access, "structured type 8 goldens");
+      Registration.Register_Routine
+        (T, Test_Unknown'Access, "unknown DAC/FID stays envelope-only");
    end Register_Tests;
 
    procedure Decode_Lines
@@ -146,6 +155,58 @@ package body Ais_Tests.Decode_Suite is
       Msg := Parse_Message (Payload (1 .. Payload_Len), Fill);
       Error := Msg.Status;
    end Decode_Lines;
+
+   procedure Decode_Lines3
+     (L1, L2, L3 : String;
+      Msg        : in out Decoded_Message; Error : out Error_Kind)
+   is
+      S : Sentence;
+      A : Assembler;
+      Complete : Boolean := False;
+      Payload : Group_Buffer := [others => ' '];
+      Payload_Len : Natural := 0;
+      Fill : Fill_Type := 0;
+   begin
+      Error := Bad_Reassembly;
+      Parse_Line (L1, S, Error);
+      if Error /= None then
+         return;
+      end if;
+      Feed (A, S, Complete, Payload, Payload_Len, Fill, Error);
+      if Error /= None then
+         return;
+      end if;
+      if Complete then
+         Error := Bad_Reassembly;
+         return;
+      end if;
+      Parse_Line (L2, S, Error);
+      if Error /= None then
+         return;
+      end if;
+      Feed (A, S, Complete, Payload, Payload_Len, Fill, Error);
+      if Error /= None then
+         return;
+      end if;
+      if Complete then
+         Error := Bad_Reassembly;
+         return;
+      end if;
+      Parse_Line (L3, S, Error);
+      if Error /= None then
+         return;
+      end if;
+      Feed (A, S, Complete, Payload, Payload_Len, Fill, Error);
+      if Error /= None then
+         return;
+      end if;
+      if not Complete then
+         Error := Bad_Reassembly;
+         return;
+      end if;
+      Msg := Parse_Message (Payload (1 .. Payload_Len), Fill);
+      Error := Msg.Status;
+   end Decode_Lines3;
 
    procedure Check_Ok
      (Line : String; Msg : out Decoded_Message; Kind : Msg_Id_Type;
@@ -587,6 +648,365 @@ package body Ais_Tests.Decode_Suite is
       Assert (Is_Auxiliary (98_123_456), "aux craft detected");
       Assert (not Is_Auxiliary (201_002_345), "normal mmsi not aux");
    end Test_Helpers;
+
+   procedure Test_Struct6 (T : in out Test_Cases.Test_Case'Class) is
+      Msg : Decoded_Message;
+   begin
+      --  DAC 1 FI 12 DCI short form (144 bits, no next-port/cargo).
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn40000004i8u@01WbN0,0*32", Msg, 6, T);
+      Assert (Msg.MMSI = 366_999_000, "s6 mmsi");
+      Assert (Msg.B6.Seqno = 1, "s6 seqno (generator default)");
+      Assert (Msg.B6.Dest = 0, "s6 dest (generator default)");
+      Assert (Msg.B6.Dac = 1, "dci dac");
+      Assert (Msg.B6.Fid = 12, "dci fid");
+      Assert (Msg.B6.Structured, "dci structured");
+      Assert (Msg.B6.Detail.Kind = Sub6_Dci, "dci kind");
+      Assert
+        (Msg.B6.Detail.Dci.Last_Port
+           (1 .. Msg.B6.Detail.Dci.Last_Port_Len) = "ROT",
+         "dci last port");
+      Assert (Msg.B6.Detail.Dci.L_Month = 6, "dci l month");
+      Assert (Msg.B6.Detail.Dci.L_Day = 15, "dci l day");
+      Assert (Msg.B6.Detail.Dci.L_Hour = 10, "dci l hour");
+      Assert (Msg.B6.Detail.Dci.L_Minute = 30, "dci l minute");
+      Assert (Msg.B6.Detail.Dci.Next_Port_Len = 0, "dci no next port");
+      Assert (Msg.B6.Detail.Dci.Dangerous_Len = 0, "dci no cargo");
+      Assert (Msg.B6.Detail.Dci.Un_Id = 0, "dci un id");
+
+      --  DAC 1 FI 12 DCI long form (360 bits, next port + cargo).
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn40000004i8u@01WbN81=00J201iCQDPC80hDQkp=L<<502CA<BFKr8,0*70",
+         Msg, 6, T);
+      Assert (Msg.B6.Detail.Kind = Sub6_Dci, "dci360 kind");
+      Assert
+        (Msg.B6.Detail.Dci.Next_Port
+           (1 .. Msg.B6.Detail.Dci.Next_Port_Len) = "HAM",
+         "dci next port");
+      Assert (Msg.B6.Detail.Dci.N_Day = 16, "dci n day");
+      Assert (Msg.B6.Detail.Dci.N_Hour = 8, "dci n hour");
+      Assert
+        (Msg.B6.Detail.Dci.Dangerous
+           (1 .. Msg.B6.Detail.Dci.Dangerous_Len) = "GENERAL CARGO 5000T",
+         "dci cargo");
+      Assert
+        (Msg.B6.Detail.Dci.Imd (1 .. Msg.B6.Detail.Dci.Imd_Len) = "IMD1",
+         "dci imd");
+      Assert (Msg.B6.Detail.Dci.Un_Id = 1_203, "dci un 1203");
+      Assert (Msg.B6.Detail.Dci.Amount = 500, "dci amount");
+      Assert (Msg.B6.Detail.Dci.Unit = 1, "dci unit");
+
+      --  DAC 1 FI 16 persons short (104) and long (289) forms.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn400000050VT0,4*1B", Msg, 6, T);
+      Assert (Msg.B6.Detail.Kind = Sub6_Persons, "p16 kind");
+      Assert (Msg.B6.Detail.Persons.Persons = 1_234, "persons 1234");
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn400000050VT00000000000000000000000000000000,5*2A",
+         Msg, 6, T);
+      Assert (Msg.B6.Detail.Kind = Sub6_Persons, "p16 long kind");
+      Assert (Msg.B6.Detail.Persons.Persons = 1_234, "persons long 1234");
+
+      --  DAC 1 FI 18 clearance.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn4000000581nNaq8uA@E8@4n10ThuB1=@00P4o3423mPGhPP0000000,0*66",
+         Msg, 6, T);
+      Assert (Msg.B6.Detail.Kind = Sub6_Clearance, "clr kind");
+      Assert (Msg.B6.Detail.Clear.Linkage = 7, "clr linkage");
+      Assert (Msg.B6.Detail.Clear.Day = 15, "clr day");
+      Assert
+        (Msg.B6.Detail.Clear.Portname
+           (1 .. Msg.B6.Detail.Clear.Port_Len) = "ROTTERDAM PILOT ST",
+         "clr port");
+      Assert
+        (Msg.B6.Detail.Clear.Dest (1 .. Msg.B6.Detail.Clear.Dest_Len) =
+           "HAM01",
+         "clr dest");
+      Assert (Msg.B6.Detail.Clear.Lon = 270_000, "clr lon");
+      Assert (Msg.B6.Detail.Clear.Lat = 3_114_000, "clr lat");
+
+      --  DAC 1 FI 20 berthing.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn40000005@2IHt=WbejJBCS3jBJ4:T`A1b000000000000011rh;p@@,0*1D",
+         Msg, 6, T);
+      Assert (Msg.B6.Detail.Kind = Sub6_Berthing, "berth kind");
+      Assert (Msg.B6.Detail.Berth.Linkage = 9, "berth linkage");
+      Assert (Msg.B6.Detail.Berth.Berth_Length = 300, "berth length");
+      Assert (Msg.B6.Detail.Berth.Berth_Depth = 120, "berth depth");
+      Assert (Msg.B6.Detail.Berth.Available, "berth available");
+      Assert
+        (Msg.B6.Detail.Berth.Services (Agent) = 2, "berth agent svc");
+      Assert (Msg.B6.Detail.Berth.Services (Tugs) = 1, "berth tugs svc");
+      Assert
+        (Msg.B6.Detail.Berth.Services (Ballast) = 0, "berth ballast svc");
+      Assert
+        (Msg.B6.Detail.Berth.Berth_Name
+           (1 .. Msg.B6.Detail.Berth.Berth_Len) = "BERTH 5",
+         "berth name");
+      Assert (Msg.B6.Detail.Berth.Berth_Lon = 270_000, "berth lon");
+      Assert (Msg.B6.Detail.Berth.Berth_Lat = 3_114_000, "berth lat");
+
+      --  DAC 200 FI 21 ETA and FI 22 RTA.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn400000<QD@DP4l=C445C84777;?CEWbN@j00,4*59",
+         Msg, 6, T);
+      Assert (Msg.B6.Dac = 200, "eta dac");
+      Assert (Msg.B6.Detail.Kind = Sub6_Eta, "eta kind");
+      Assert
+        (Msg.B6.Detail.Eta.Country (1 .. Msg.B6.Detail.Eta.Country_Len) =
+           "DE",
+         "eta country");
+      Assert
+        (Msg.B6.Detail.Eta.Locode (1 .. Msg.B6.Detail.Eta.Locode_Len) =
+           "HAM",
+         "eta locode");
+      Assert (Msg.B6.Detail.Eta.Tugs = 2, "eta tugs");
+      Assert (Msg.B6.Detail.Eta.Airdraught = 400, "eta airdraught");
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn400000<QH@DP4l=C445C84777;?CEWbNP,2*29",
+         Msg, 6, T);
+      Assert (Msg.B6.Detail.Kind = Sub6_Rta, "rta kind");
+      Assert (Msg.B6.Detail.Rta.Status = 2, "rta status");
+
+      --  DAC 200 FI 55 persons.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn400000<SLI;f1P00000000,0*4E", Msg, 6, T);
+      Assert (Msg.B6.Detail.Kind = Sub6_Persons200, "p200 kind");
+      Assert (Msg.B6.Detail.P200.Crew = 25, "crew");
+      Assert (Msg.B6.Detail.P200.Passengers = 1_500, "passengers");
+      Assert (Msg.B6.Detail.P200.Personnel = 12, "personnel");
+
+      --  DAC 235 FI 10 AtoN monitoring.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65Mwmn400000>db04081UE0,2*3F", Msg, 6, T);
+      Assert (Msg.B6.Dac = 235, "aton dac");
+      Assert (Msg.B6.Detail.Kind = Sub6_Aton, "aton kind");
+      Assert (Msg.B6.Detail.Aton.Ana_Int = 512, "aton ana int");
+      Assert (Msg.B6.Detail.Aton.Ana_Ext1 = 256, "aton ana ext1");
+      Assert (Msg.B6.Detail.Aton.Ana_Ext2 = 128, "aton ana ext2");
+      Assert (Msg.B6.Detail.Aton.Racon = 1, "aton racon");
+      Assert (not Msg.B6.Detail.Aton.Alarm, "aton no alarm");
+      Assert (Msg.B6.Detail.Aton.Stat_Ext = 170, "aton stat ext");
+      Assert (Msg.B6.Detail.Aton.Off_Pos, "aton off pos");
+   end Test_Struct6;
+
+   procedure Test_Struct8 (T : in out Test_Cases.Test_Case'Class) is
+      Msg : Decoded_Message;
+   begin
+      --  DAC 1 FI 11 met/hydro (lat-first layout).
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn00Bj9E4<Op@3n?I7T>S388<W=EI1TRQJ3k9p:=m1TJ72Q4HDfCE00,2*0B",
+         Msg, 8, T);
+      Assert (Msg.MMSI = 366_999_000, "s8 mmsi");
+      Assert (Msg.B8.Dac = 1, "met dac");
+      Assert (Msg.B8.Fid = 11, "met fid");
+      Assert (Msg.B8.Structured, "met structured");
+      Assert (Msg.B8.Detail.Kind = Sub8_Met, "met kind");
+      Assert (Msg.B8.Detail.Met.Lat = 2_250_000, "met lat");
+      Assert (Msg.B8.Detail.Met.Lon = -7_344_000, "met lon");
+      Assert (Msg.B8.Detail.Met.Wind_Speed = 100, "met wind");
+      Assert (Msg.B8.Detail.Met.Wind_Gust = 60, "met gust");
+      Assert (Msg.B8.Detail.Met.Air_Temp = 800, "met air temp");
+      Assert (Msg.B8.Detail.Met.Pressure = 213, "met pressure");
+      Assert (Msg.B8.Detail.Met.Visibility = 100, "met vis");
+      Assert (Msg.B8.Detail.Met.Water_Level = 50, "met water level");
+      Assert (Msg.B8.Detail.Met.C_Depth_2 = 30, "met c depth 2");
+      Assert (Msg.B8.Detail.Met.Wave_Height = 25, "met wave height");
+      Assert (Msg.B8.Detail.Met.Swell_Dir = 280, "met swell dir");
+      Assert (Msg.B8.Detail.Met.Water_Temp = 185, "met water temp");
+      Assert (Msg.B8.Detail.Met.Salinity = 340, "met salinity");
+
+      --  DAC 1 FI 19 station signal.
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn00Dh3C97>1<PCD1D9?>P1<@810PuH5t889m?<00000000000000000,0*06",
+         Msg, 8, T);
+      Assert (Msg.B8.Detail.Kind = Sub8_Signal, "sig kind");
+      Assert (Msg.B8.Detail.Sig.Linkage = 3, "sig linkage");
+      Assert
+        (Msg.B8.Detail.Sig.Station (1 .. Msg.B8.Detail.Sig.Station_Len) =
+           "SIGNAL STATION ALPHA",
+         "sig station");
+      Assert (Msg.B8.Detail.Sig.Lon = 270_000, "sig lon");
+      Assert (Msg.B8.Detail.Sig.Lat = 3_114_000, "sig lat");
+      Assert (Msg.B8.Detail.Sig.Signal = 7, "sig signal");
+      Assert (Msg.B8.Detail.Sig.Nextsignal = 12, "sig next");
+
+      --  DAC 1 FI 31 met (lon-first layout, signed temps, accuracy).
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn00GtOp@14bR5s7dSj7API44UVbtPvR:5`?<WP`oD6A`L:4AQBq=D0000,4*62",
+         Msg, 8, T);
+      Assert (Msg.B8.Detail.Kind = Sub8_Met31, "met31 kind");
+      Assert (Msg.B8.Detail.Met31.Lon = -7_344_000, "met31 lon");
+      Assert (Msg.B8.Detail.Met31.Lat = 2_250_000, "met31 lat");
+      Assert (Msg.B8.Detail.Met31.Accuracy, "met31 accuracy");
+      Assert (Msg.B8.Detail.Met31.Air_Temp = 200, "met31 air temp");
+      Assert (Msg.B8.Detail.Met31.Dew_Point = 150, "met31 dew point");
+      Assert (Msg.B8.Detail.Met31.Vis_Greater, "met31 vis greater");
+      Assert (Msg.B8.Detail.Met31.Water_Level = 500, "met31 water level");
+      Assert (Msg.B8.Detail.Met31.Water_Temp = 185, "met31 water temp");
+
+      --  DAC 200 FI 23 EMMA warning.
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn0j5ibw3EvDth00@Nd0GhPP08Rp0;rdPDjC:L0,2*62",
+         Msg, 8, T);
+      Assert (Msg.B8.Dac = 200, "emma dac");
+      Assert (Msg.B8.Detail.Kind = Sub8_Emma, "emma kind");
+      Assert (Msg.B8.Detail.Emma.Start_Year = 26, "emma start year (since 2000)");
+      Assert (Msg.B8.Detail.Emma.End_Year = 26, "emma end year (since 2000)");
+      Assert (Msg.B8.Detail.Emma.Start_Hour = 10, "emma start hour");
+      Assert (Msg.B8.Detail.Emma.End_Hour = 12, "emma end hour");
+      Assert (Msg.B8.Detail.Emma.Start_Lon = 270_000, "emma start lon");
+      Assert (Msg.B8.Detail.Emma.Start_Lat = 3_114_000, "emma start lat");
+      Assert (Msg.B8.Detail.Emma.End_Lon = 280_000, "emma end lon");
+      Assert (Msg.B8.Detail.Emma.Etype = 5, "emma etype");
+      Assert (Msg.B8.Detail.Emma.Min = 100, "emma min");
+      Assert (Msg.B8.Detail.Emma.Max = -50, "emma max");
+      Assert (Msg.B8.Detail.Emma.Wind = 7, "emma wind");
+
+      --  DAC 200 FI 24 water levels (4 gauges).
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn0j611GlPOCrgpQuH00vh57,0*1C", Msg, 8, T);
+      Assert (Msg.B8.Detail.Kind = Sub8_Water, "water kind");
+      Assert
+        (Msg.B8.Detail.Water.Country
+           (1 .. Msg.B8.Detail.Water.Country_Len) = "DE",
+         "water country");
+      Assert (Msg.B8.Detail.Water.Ngauges = 4, "water ngauges");
+      Assert (Msg.B8.Detail.Water.Gauges (1).Id = 1_001, "gauge1 id");
+      Assert (Msg.B8.Detail.Water.Gauges (1).Level = 250, "gauge1 level");
+      Assert (Msg.B8.Detail.Water.Gauges (2).Level = -120, "gauge2 level");
+      Assert (Msg.B8.Detail.Water.Gauges (4).Level = 327, "gauge4 level");
+
+      --  DAC 200 FI 10 inland static.
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn0j2Q1LLdu=MR9Pq?aB3rp0,0*2C", Msg, 8, T);
+      Assert (Msg.B8.Detail.Kind = Sub8_Static200, "st200 kind");
+      Assert
+        (Msg.B8.Detail.St200.Vin (1 .. Msg.B8.Detail.St200.Vin_Len) =
+           "DE123456",
+         "st200 vin");
+      Assert (Msg.B8.Detail.St200.Length = 1_100, "st200 length");
+      Assert (Msg.B8.Detail.St200.Beam = 114, "st200 beam");
+      Assert (Msg.B8.Detail.St200.Ship_Type = 8_010, "st200 ship type");
+      Assert (Msg.B8.Detail.St200.Hazard = 2, "st200 hazard");
+      Assert (Msg.B8.Detail.St200.Loaded = 1, "st200 loaded");
+      Assert (Msg.B8.Detail.St200.Speed_Q, "st200 speed q");
+      Assert (not Msg.B8.Detail.St200.Heading_Q, "st200 no heading q");
+
+      --  DAC 200 FI 40 signal stations.
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn0j:011rh1O221cA00003P0,0*66", Msg, 8, T);
+      Assert (Msg.B8.Detail.Kind = Sub8_Signal40, "sig40 kind");
+      Assert (Msg.B8.Detail.Sig40.Lon = 270_000, "sig40 lon");
+      Assert (Msg.B8.Detail.Sig40.Lat = 3_114_000, "sig40 lat");
+      Assert (Msg.B8.Detail.Sig40.Form = 3, "sig40 form");
+      Assert (Msg.B8.Detail.Sig40.Facing = 180, "sig40 facing");
+      Assert (Msg.B8.Detail.Sig40.Direction = 2, "sig40 direction");
+      Assert (Msg.B8.Detail.Sig40.Status = 7, "sig40 status");
+   end Test_Struct8;
+
+   procedure Test_Unknown (T : in out Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Msg : Decoded_Message;
+      Error : Error_Kind;
+   begin
+       --  Live-corpus triples with no structured layout stay
+       --  envelope-only: Structured False, Detail Kind None. The one
+       --  exception is the 168-bit DAC1/FI18 short form, which gpsd
+       --  accepts (RANGE_CHECK6(168, 1008)) and we decode as clearance.
+       --  gpsd FI18 short form (RANGE_CHECK6(168, 1008)): 168-bit
+       --  messages carry linkage/time + truncated 8-char portname and
+       --  no dest/lon/lat tail, so they decode Structured.
+       Check_Ok
+         ("!AIVDM,1,1,,B,6h2E3MDrDRiB0580@00000000000,0*04", Msg, 6, T);
+       Assert (Msg.MMSI = 2_442_101, "u mmsi");
+       Assert (Msg.B6.Seqno = 1, "u seqno");
+       Assert (Msg.B6.Dest = 244_615_956, "u dest");
+       Assert (Msg.B6.Dac = 1, "dac 1");
+       Assert (Msg.B6.Fid = 18, "fid 18");
+       Assert (Msg.B6.Data_Bits = 80, "u data bits");
+       Assert (Msg.B6.Structured, "u18 short structured");
+       Assert (Msg.B6.Detail.Kind = Sub6_Clearance, "u18 clearance");
+       Assert (Msg.B6.Detail.Clear.Linkage = 1, "u18 linkage");
+       Assert (Msg.B6.Detail.Clear.Month = 0, "u18 month");
+       Assert (Msg.B6.Detail.Clear.Day = 0, "u18 day");
+       Assert (Msg.B6.Detail.Clear.Hour = 0, "u18 hour");
+       Assert (Msg.B6.Detail.Clear.Minute = 0, "u18 minute");
+       Assert (Msg.B6.Detail.Clear.Port_Len = 0, "u18 port len");
+       Assert (Msg.B6.Detail.Clear.Dest_Len = 0, "u18 no dest");
+       Assert (Msg.B6.Data (1) = 16#00#, "u data 1");
+       Assert (Msg.B6.Data (2) = 16#40#, "u data 2");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,6h2E3MHrg19P0600@00000000000,0*02", Msg, 6, T);
+      Assert (Msg.B6.Seqno = 2, "u32 seqno");
+      Assert (Msg.B6.Dest = 246_351_000, "u32 dest");
+      Assert (Msg.B6.Dac = 1, "dac 1 (32)");
+      Assert (Msg.B6.Fid = 32, "fid 32");
+      Assert (Msg.B6.Data_Bits = 80, "u32 data bits");
+      Assert (not Msg.B6.Structured, "u32 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u32 detail none");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,63u?;TP0`QJ<06P000,4*43", Msg, 6, T);
+      Assert (Msg.MMSI = 265_538_450, "u40 mmsi");
+      Assert (Msg.B6.Dac = 1, "dac 1 (40)");
+      Assert (Msg.B6.Fid = 40, "fid 40");
+      Assert (Msg.B6.Data_Bits = 16, "u40 data bits");
+      Assert (not Msg.B6.Structured, "u40 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u40 detail none");
+      Assert (Msg.B6.Data (1) = 16#00#, "u40 data 1");
+      Assert (Msg.B6.Data (2) = 16#00#, "u40 data 2");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,601uEPprEH2@<P<j00,4*32", Msg, 6, T);
+      Assert (Msg.MMSI = 2_053_507, "u200 mmsi");
+      Assert (Msg.B6.Dac = 200, "dac 200 (3)");
+      Assert (Msg.B6.Fid = 3, "fid 3");
+      Assert (Msg.B6.Data_Bits = 16, "u200 data bits");
+      Assert (not Msg.B6.Structured, "u200 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u200 detail none");
+      Assert (Msg.B6.Data (1) = 16#32#, "u200 data 1");
+
+      Check_Ok
+        ("!AIVDM,1,1,,B,6B?n;be:cbapalgc;i6?Ow4,2*4A", Msg, 6, T);
+      Assert (Msg.MMSI = 150_834_090, "u669 mmsi");
+      Assert (Msg.B6.Seqno = 3, "u669 seqno");
+      Assert (Msg.B6.Dac = 669, "dac 669");
+      Assert (Msg.B6.Fid = 11, "fid 11 (669)");
+      Assert (Msg.B6.Data_Bits = 48, "u669 data bits");
+      Assert (not Msg.B6.Structured, "u669 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u669 detail none");
+      Assert (Msg.B6.Data (1) = 16#EB#, "u669 data 1");
+      Assert (Msg.B6.Data (4) = 16#8F#, "u669 data 4");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,802At?00D000qFap02:lA0b@?3fw0001<:iFP2:rf0cCGp0w00,4*5E",
+         Msg, 8, T);
+      Assert (Msg.MMSI = 2_391_100, "u8 mmsi");
+      Assert (Msg.B8.Dac = 1, "dac 1 (16)");
+      Assert (Msg.B8.Fid = 16, "fid 16");
+      Assert (Msg.B8.Data_Bits = 240, "u8 data bits");
+      Assert (not Msg.B8.Structured, "u8 unstructured");
+      Assert (Msg.B8.Detail.Kind = Sub8_None, "u8 detail none");
+      Assert (Msg.B8.Data (3) = 16#E5#, "u8 data 3");
+      Assert (Msg.B8.Data (4) = 16#6A#, "u8 data 4");
+
+      --  Three-part group, 776-bit DAC 1 FI 16 envelope.
+      Decode_Lines3
+        ("!AIVDM,3,1,0,A,802UMp@0D002G`lCH2FuR@mE8;;w2d00001h82F0@hm;gh0w00010Wk3<2FG,0*00",
+         "!AIVDM,3,2,0,A,ePm;5@0w0000iLBaP2F4khlwAH0w0000u7fUP2G=u0m3T@0w00010W:s02F>,0*72",
+         "!AIVDM,3,3,0,A,Ghm4utWw2P,4*27", Msg, Error);
+      Assert (Error = None, "u8 multi decodes");
+      Assert (Msg.Kind = 8, "u8 multi kind");
+      Assert (Msg.MMSI = 2_711_009, "u8 multi mmsi");
+      Assert (Msg.B8.Dac = 1, "dac 1 (multi)");
+      Assert (Msg.B8.Fid = 16, "fid 16 (multi)");
+      Assert (Msg.B8.Data_Bits = 720, "u8 multi data bits");
+      Assert (not Msg.B8.Structured, "u8 multi unstructured");
+      Assert (Msg.B8.Detail.Kind = Sub8_None, "u8 multi detail none");
+      Assert (Msg.B8.Data (2) = 16#02#, "u8 multi data 2");
+   end Test_Unknown;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is
       use AUnit.Test_Suites;
