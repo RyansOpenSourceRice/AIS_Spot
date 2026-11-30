@@ -112,14 +112,14 @@ package body Ais_Spot.Decode is
       end if;
    end Get_Bool;
 
-   procedure Skip_Bits
-     (Buf       : Byte_Array;
-      Cur       : in out Cursor.Cursor;
-      Real_Bits : Bit_Count;
-      N         : Natural;
-      Error     : out Error_Kind)
-   with
-     Pre  => N <= 500
+    procedure Skip_Bits
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       N         : Natural;
+       Error     : out Error_Kind)
+    with
+      Pre  => N <= 1_008
        and then Cursor.Buffer_Matches (Buf, Cur)
        and then Cur.Pos <= Real_Bits
        and then Real_Bits <= Cur.Total_Bits,
@@ -262,7 +262,1156 @@ package body Ais_Spot.Decode is
       end if;
    end Get_Data_Field;
 
-   procedure Unpack
+    --  v0.2.0 DAC/FID-structured subtype parsers (frozen set only).
+    --  Each parses the data region of an envelope (Pos = 88 for type 6,
+    --  Pos = 56 for type 8) and consumes through Real_Bits (spare included).
+    --  Fail-closed: any short read returns Error /= None and the caller
+    --  keeps the unstructured envelope. Raw values only, no validation,
+    --  except Static200 hazard (gpsd drops hazard > 5).
+
+    function To_Sign_Mag (Value : Unsigned_32) return Emma_Value is
+      V9 : constant Unsigned_32 := Value mod 512;
+    begin
+      if V9 >= 256 then
+         return -Emma_Value (V9 - 256);
+      else
+         return Emma_Value (V9);
+      end if;
+    end To_Sign_Mag;
+
+    procedure Parse_Dci
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Dci_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then (Real_Bits = 144 or else Real_Bits = 360)
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       Last : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Last_Port, Last, Error);
+       if Error /= None then return; end if;
+       R.Last_Port_Len := Last;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.L_Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.L_Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.L_Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.L_Minute := V;
+       if Real_Bits = 144 then
+          Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+          return;
+       end if;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Next_Port, Last, Error);
+       if Error /= None then return; end if;
+       R.Next_Port_Len := Last;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.N_Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.N_Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.N_Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.N_Minute := V;
+       Get_Text_Field (Buf, Cur, Real_Bits, 20, R.Dangerous, Last, Error);
+       if Error /= None then return; end if;
+       R.Dangerous_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 4, R.Imd, Last, Error);
+       if Error /= None then return; end if;
+       R.Imd_Len := Last;
+       Get_32 (Buf, Cur, Real_Bits, 13, V, Error);
+       if Error /= None then return; end if;
+       R.Un_Id := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Amount := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Unit := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Dci;
+
+    procedure Parse_Persons
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Persons_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then (Real_Bits = 104 or else Real_Bits = 289)
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 13, V, Error);
+       if Error /= None then return; end if;
+       R.Persons := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Persons;
+
+    procedure Parse_Clearance
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Clearance_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then Real_Bits in 168 .. 1_008
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       Last : Natural := 0;
+       Width : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Linkage := V;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Minute := V;
+       --  Short 168-bit form carries a truncated portname; dest/lon/lat
+       --  are only present when Real_Bits >= 318 (gpsd gate).
+       if Real_Bits >= 238 then
+          Width := 20;
+       else
+          Width := (Real_Bits - Cur.Pos) / 6;
+       end if;
+       pragma Assert (Width <= 20);
+       pragma Assert (Width * 6 <= Real_Bits - Cur.Pos);
+       Get_Text_Field (Buf, Cur, Real_Bits, Width, R.Portname, Last, Error);
+       if Error /= None then return; end if;
+       R.Port_Len := Last;
+       if Real_Bits >= 318 then
+          Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Dest, Last, Error);
+          if Error /= None then return; end if;
+          R.Dest_Len := Last;
+          Get_32 (Buf, Cur, Real_Bits, 25, V, Error);
+          if Error /= None then return; end if;
+          R.Lon := To_Signed (V, 25);
+          Get_32 (Buf, Cur, Real_Bits, 24, V, Error);
+          if Error /= None then return; end if;
+          R.Lat := To_Signed (V, 24);
+       end if;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Clearance;
+
+    procedure Parse_Berthing
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Berthing_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then Real_Bits in 360 .. 1_008
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       B : Boolean := False;
+       Last : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Linkage := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Berth_Length := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Berth_Depth := V;
+       Get_32 (Buf, Cur, Real_Bits, 3, V, Error);
+       if Error /= None then return; end if;
+       R.Position := V;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Minute := V;
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Available := B;
+       for I in R.Services'Range loop
+          pragma Loop_Invariant (Cur.Pos <= Real_Bits);
+          pragma Loop_Invariant (Cur.Total_Bits = Cur.Total_Bits'Loop_Entry);
+          pragma Loop_Invariant
+            (Cur.Pos = 139
+             + 2 * (Berth_Service'Pos (I)
+                    - Berth_Service'Pos (Berth_Service'First)));
+          Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+          if Error /= None then return; end if;
+          R.Services (I) := V;
+       end loop;
+       pragma Assert (Cur.Pos = 191);
+       Get_Text_Field (Buf, Cur, Real_Bits, 20, R.Berth_Name, Last, Error);
+       if Error /= None then return; end if;
+       R.Berth_Len := Last;
+       pragma Assert (Cur.Pos = 311);
+       Get_32 (Buf, Cur, Real_Bits, 25, V, Error);
+       if Error /= None then return; end if;
+       R.Berth_Lon := To_Signed (V, 25);
+       Get_32 (Buf, Cur, Real_Bits, 24, V, Error);
+       if Error /= None then return; end if;
+       R.Berth_Lat := To_Signed (V, 24);
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Berthing;
+
+    procedure Parse_Eta
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Eta_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then Real_Bits in 243 .. 248
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       Last : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_Text_Field (Buf, Cur, Real_Bits, 2, R.Country, Last, Error);
+       if Error /= None then return; end if;
+       R.Country_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 3, R.Locode, Last, Error);
+       if Error /= None then return; end if;
+       R.Locode_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Section, Last, Error);
+       if Error /= None then return; end if;
+       R.Section_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Terminal, Last, Error);
+       if Error /= None then return; end if;
+       R.Terminal_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Hectometre, Last, Error);
+       if Error /= None then return; end if;
+       R.Hecto_Len := Last;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Minute := V;
+       Get_32 (Buf, Cur, Real_Bits, 3, V, Error);
+       if Error /= None then return; end if;
+       R.Tugs := V;
+       Get_32 (Buf, Cur, Real_Bits, 12, V, Error);
+       if Error /= None then return; end if;
+       R.Airdraught := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Eta;
+
+    procedure Parse_Rta
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Rta_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then Real_Bits in 230 .. 232
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       Last : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_Text_Field (Buf, Cur, Real_Bits, 2, R.Country, Last, Error);
+       if Error /= None then return; end if;
+       R.Country_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 3, R.Locode, Last, Error);
+       if Error /= None then return; end if;
+       R.Locode_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Section, Last, Error);
+       if Error /= None then return; end if;
+       R.Section_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Terminal, Last, Error);
+       if Error /= None then return; end if;
+       R.Terminal_Len := Last;
+       Get_Text_Field (Buf, Cur, Real_Bits, 5, R.Hectometre, Last, Error);
+       if Error /= None then return; end if;
+       R.Hecto_Len := Last;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Minute := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Status := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Rta;
+
+    procedure Parse_Persons200
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Persons200_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then Real_Bits = 168
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Crew := V;
+       Get_32 (Buf, Cur, Real_Bits, 13, V, Error);
+       if Error /= None then return; end if;
+       R.Passengers := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Personnel := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Persons200;
+
+    procedure Parse_AtonMon
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out AtonMon_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 88
+        and then Real_Bits = 136
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       B : Boolean := False;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Ana_Int := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Ana_Ext1 := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Ana_Ext2 := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Racon := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Light := V;
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Alarm := B;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Stat_Ext := V;
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Off_Pos := B;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_AtonMon;
+
+    procedure Parse_Met
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Met_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 56
+        and then Real_Bits in 346 .. 352
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 24, V, Error);
+       if Error /= None then return; end if;
+       R.Lat := To_Signed (V, 24);
+       Get_32 (Buf, Cur, Real_Bits, 25, V, Error);
+       if Error /= None then return; end if;
+       R.Lon := To_Signed (V, 25);
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Minute := V;
+       Get_32 (Buf, Cur, Real_Bits, 7, V, Error);
+       if Error /= None then return; end if;
+       R.Wind_Speed := V;
+       Get_32 (Buf, Cur, Real_Bits, 7, V, Error);
+       if Error /= None then return; end if;
+       R.Wind_Gust := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Wind_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Gust_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 11, V, Error);
+       if Error /= None then return; end if;
+       R.Air_Temp := V;
+       Get_32 (Buf, Cur, Real_Bits, 7, V, Error);
+       if Error /= None then return; end if;
+       R.Humidity := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Dew_Point := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Pressure := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Press_Trend := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Visibility := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Water_Level := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Level_Trend := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.C_Speed := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.C_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.C_Speed_2 := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.C_Dir_2 := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.C_Depth_2 := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.C_Speed_3 := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.C_Dir_3 := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.C_Depth_3 := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Wave_Height := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Wave_Period := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Wave_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Swell_Height := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Swell_Period := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Swell_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Sea_State := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Water_Temp := V;
+       Get_32 (Buf, Cur, Real_Bits, 3, V, Error);
+       if Error /= None then return; end if;
+       R.Precip_Type := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Salinity := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Ice := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Met;
+
+    procedure Parse_Signal
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Signal_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 56
+        and then Real_Bits in 258 .. 1_008
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       Last : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Linkage := V;
+       Get_Text_Field (Buf, Cur, Real_Bits, 20, R.Station, Last, Error);
+       if Error /= None then return; end if;
+       R.Station_Len := Last;
+       Get_32 (Buf, Cur, Real_Bits, 25, V, Error);
+       if Error /= None then return; end if;
+       R.Lon := To_Signed (V, 25);
+       Get_32 (Buf, Cur, Real_Bits, 24, V, Error);
+       if Error /= None then return; end if;
+       R.Lat := To_Signed (V, 24);
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Status := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Signal := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Minute := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Nextsignal := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Signal;
+
+    procedure Parse_Met31
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Met31_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 56
+        and then Real_Bits = 368
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       B : Boolean := False;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 25, V, Error);
+       if Error /= None then return; end if;
+       R.Lon := To_Signed (V, 25);
+       Get_32 (Buf, Cur, Real_Bits, 24, V, Error);
+       if Error /= None then return; end if;
+       R.Lat := To_Signed (V, 24);
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Accuracy := B;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Minute := V;
+       Get_32 (Buf, Cur, Real_Bits, 7, V, Error);
+       if Error /= None then return; end if;
+       R.Wind_Speed := V;
+       Get_32 (Buf, Cur, Real_Bits, 7, V, Error);
+       if Error /= None then return; end if;
+       R.Wind_Gust := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Wind_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Gust_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 11, V, Error);
+       if Error /= None then return; end if;
+       R.Air_Temp := To_Signed (V, 11);
+       Get_32 (Buf, Cur, Real_Bits, 7, V, Error);
+       if Error /= None then return; end if;
+       R.Humidity := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Dew_Point := To_Signed (V, 10);
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Pressure := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Press_Trend := V;
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Vis_Greater := B;
+       Get_32 (Buf, Cur, Real_Bits, 7, V, Error);
+       if Error /= None then return; end if;
+       R.Visibility := V;
+       Get_32 (Buf, Cur, Real_Bits, 12, V, Error);
+       if Error /= None then return; end if;
+       R.Water_Level := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Level_Trend := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.C_Speed := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.C_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.C_Speed_2 := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.C_Dir_2 := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.C_Depth_2 := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.C_Speed_3 := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.C_Dir_3 := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.C_Depth_3 := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Wave_Height := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Wave_Period := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Wave_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Swell_Height := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Swell_Period := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Swell_Dir := V;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Sea_State := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Water_Temp := To_Signed (V, 10);
+       Get_32 (Buf, Cur, Real_Bits, 3, V, Error);
+       if Error /= None then return; end if;
+       R.Precip_Type := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Salinity := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Ice := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Met31;
+
+    procedure Parse_Static200
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Static200_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 56
+        and then Real_Bits in 168 .. 424
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       B : Boolean := False;
+       Last : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_Text_Field (Buf, Cur, Real_Bits, 8, R.Vin, Last, Error);
+       if Error /= None then return; end if;
+       R.Vin_Len := Last;
+       Get_32 (Buf, Cur, Real_Bits, 13, V, Error);
+       if Error /= None then return; end if;
+       R.Length := V;
+       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
+       if Error /= None then return; end if;
+       R.Beam := V;
+       Get_32 (Buf, Cur, Real_Bits, 14, V, Error);
+       if Error /= None then return; end if;
+       R.Ship_Type := V;
+       Get_32 (Buf, Cur, Real_Bits, 3, V, Error);
+       if Error /= None then return; end if;
+       R.Hazard := V;
+       Get_32 (Buf, Cur, Real_Bits, 11, V, Error);
+       if Error /= None then return; end if;
+       R.Draught := V;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Loaded := V;
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Speed_Q := B;
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Course_Q := B;
+       Get_Bool (Buf, Cur, Real_Bits, B, Error);
+       if Error /= None then return; end if;
+       R.Heading_Q := B;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Static200;
+
+    procedure Parse_Emma
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Emma_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 56
+        and then Real_Bits = 256
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.Start_Year := V;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Start_Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Start_Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 8, V, Error);
+       if Error /= None then return; end if;
+       R.End_Year := V;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.End_Month := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.End_Day := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.Start_Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.Start_Minute := V;
+       Get_32 (Buf, Cur, Real_Bits, 5, V, Error);
+       if Error /= None then return; end if;
+       R.End_Hour := V;
+       Get_32 (Buf, Cur, Real_Bits, 6, V, Error);
+       if Error /= None then return; end if;
+       R.End_Minute := V;
+       Get_32 (Buf, Cur, Real_Bits, 28, V, Error);
+       if Error /= None then return; end if;
+       R.Start_Lon := To_Signed (V, 28);
+       Get_32 (Buf, Cur, Real_Bits, 27, V, Error);
+       if Error /= None then return; end if;
+       R.Start_Lat := To_Signed (V, 27);
+       Get_32 (Buf, Cur, Real_Bits, 28, V, Error);
+       if Error /= None then return; end if;
+       R.End_Lon := To_Signed (V, 28);
+       Get_32 (Buf, Cur, Real_Bits, 27, V, Error);
+       if Error /= None then return; end if;
+       R.End_Lat := To_Signed (V, 27);
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Etype := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Min := To_Sign_Mag (V);
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Max := To_Sign_Mag (V);
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Intensity := V;
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Wind := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Emma;
+
+    procedure Parse_Water
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Water_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 56
+        and then Real_Bits = 168
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       Last : Natural := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_Text_Field (Buf, Cur, Real_Bits, 2, R.Country, Last, Error);
+       if Error /= None then return; end if;
+       R.Country_Len := Last;
+       R.Ngauges := 4;
+       for I in R.Gauges'Range loop
+          pragma Loop_Invariant (Cur.Pos <= Real_Bits);
+          pragma Loop_Invariant (Cur.Total_Bits = Cur.Total_Bits'Loop_Entry);
+          Get_32 (Buf, Cur, Real_Bits, 11, V, Error);
+          if Error /= None then return; end if;
+          R.Gauges (I).Id := V;
+          Get_32 (Buf, Cur, Real_Bits, 14, V, Error);
+          if Error /= None then return; end if;
+          R.Gauges (I).Level := To_Signed (V, 14);
+       end loop;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Water;
+
+    procedure Parse_Signal40
+      (Buf       : Byte_Array;
+       Cur       : in out Cursor.Cursor;
+       Real_Bits : Bit_Count;
+       R         : out Signal40_Fields;
+       Error     : out Error_Kind)
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Cur.Pos = 56
+        and then Real_Bits = 168
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 28, V, Error);
+       if Error /= None then return; end if;
+       R.Lon := To_Signed (V, 28);
+       Get_32 (Buf, Cur, Real_Bits, 27, V, Error);
+       if Error /= None then return; end if;
+       R.Lat := To_Signed (V, 27);
+       Get_32 (Buf, Cur, Real_Bits, 4, V, Error);
+       if Error /= None then return; end if;
+       R.Form := V;
+       Get_32 (Buf, Cur, Real_Bits, 9, V, Error);
+       if Error /= None then return; end if;
+       R.Facing := V;
+       Get_32 (Buf, Cur, Real_Bits, 3, V, Error);
+       if Error /= None then return; end if;
+       R.Direction := V;
+       Get_32 (Buf, Cur, Real_Bits, 30, V, Error);
+       if Error /= None then return; end if;
+       R.Status := V;
+       Skip_Bits (Buf, Cur, Real_Bits, Real_Bits - Cur.Pos, Error);
+    end Parse_Signal40;
+
+    --  Envelope dispatchers. Fail-silent: sub-parse failure (impossible
+    --  by length, but defensive) leaves Structured False and Error None.
+
+    procedure Dispatch_B6
+      (Buf       : Byte_Array;
+       Real_Bits : Bit_Count;
+       R         : in out Addr_Bin_Fields)
+    with
+      Pre => Buf'Length = 419
+        and then Real_Bits in 88 .. 1_008
+    is
+       Sub : Cursor.Cursor := Cursor.First (419);
+       Sub_Error : Error_Kind := Truncated;
+    begin
+       R.Structured := False;
+       Skip_Bits (Buf, Sub, Real_Bits, 88, Sub_Error);
+       if Sub_Error /= None then return; end if;
+        if R.Dac = 1 and then R.Fid = 12
+          and then (Real_Bits = 144 or else Real_Bits = 360)
+        then
+          declare
+             D : Dci_Fields;
+          begin
+             Parse_Dci (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Dci, Dci => D);
+             end if;
+          end;
+        elsif R.Dac = 1 and then R.Fid = 16
+          and then (Real_Bits = 104 or else Real_Bits = 289)
+        then
+          declare
+             D : Persons_Fields;
+          begin
+             Parse_Persons (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Persons, Persons => D);
+             end if;
+          end;
+        elsif R.Dac = 1 and then R.Fid = 18 and then Real_Bits >= 168 then
+          declare
+             D : Clearance_Fields;
+          begin
+             Parse_Clearance (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Clearance, Clear => D);
+             end if;
+          end;
+        elsif R.Dac = 1 and then R.Fid = 20 and then Real_Bits >= 360 then
+          declare
+             D : Berthing_Fields;
+          begin
+             Parse_Berthing (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Berthing, Berth => D);
+             end if;
+          end;
+       elsif R.Dac = 200 and then R.Fid = 21
+         and then Real_Bits >= 243 and then Real_Bits <= 248
+       then
+          declare
+             D : Eta_Fields;
+          begin
+             Parse_Eta (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Eta, Eta => D);
+             end if;
+          end;
+       elsif R.Dac = 200 and then R.Fid = 22
+         and then Real_Bits >= 230 and then Real_Bits <= 232
+       then
+          declare
+             D : Rta_Fields;
+          begin
+             Parse_Rta (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Rta, Rta => D);
+             end if;
+          end;
+       elsif R.Dac = 200 and then R.Fid = 55 and then Real_Bits = 168 then
+          declare
+             D : Persons200_Fields;
+          begin
+             Parse_Persons200 (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Persons200, P200 => D);
+             end if;
+          end;
+       elsif (R.Dac = 235 or else R.Dac = 250) and then R.Fid = 10
+         and then Real_Bits = 136
+       then
+          declare
+             D : AtonMon_Fields;
+          begin
+             Parse_AtonMon (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub6_Aton, Aton => D);
+             end if;
+          end;
+       end if;
+    end Dispatch_B6;
+
+    procedure Dispatch_B8
+      (Buf       : Byte_Array;
+       Real_Bits : Bit_Count;
+       R         : in out Bcast_Fields)
+    with
+      Pre => Buf'Length = 419
+        and then Real_Bits in 56 .. 1_008
+    is
+       Sub : Cursor.Cursor := Cursor.First (419);
+       Sub_Error : Error_Kind := Truncated;
+    begin
+       R.Structured := False;
+       Skip_Bits (Buf, Sub, Real_Bits, 56, Sub_Error);
+       if Sub_Error /= None then return; end if;
+       if R.Dac = 1 and then R.Fid = 11
+         and then Real_Bits >= 346 and then Real_Bits <= 352
+       then
+          declare
+             D : Met_Fields;
+          begin
+             Parse_Met (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub8_Met, Met => D);
+             end if;
+          end;
+        elsif R.Dac = 1 and then R.Fid = 19 and then Real_Bits >= 258 then
+          declare
+             D : Signal_Fields;
+          begin
+             Parse_Signal (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub8_Signal, Sig => D);
+             end if;
+          end;
+       elsif R.Dac = 1 and then R.Fid = 31 and then Real_Bits = 368 then
+          declare
+             D : Met31_Fields;
+          begin
+             Parse_Met31 (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub8_Met31, Met31 => D);
+             end if;
+          end;
+        elsif R.Dac = 200 and then R.Fid = 10
+          and then Real_Bits >= 168 and then Real_Bits <= 424
+        then
+          declare
+             D : Static200_Fields;
+          begin
+             Parse_Static200 (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None and then D.Hazard <= 5 then
+                R.Structured := True;
+                R.Detail := (Kind => Sub8_Static200, St200 => D);
+             end if;
+          end;
+       elsif R.Dac = 200 and then R.Fid = 23 and then Real_Bits = 256 then
+          declare
+             D : Emma_Fields;
+          begin
+             Parse_Emma (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub8_Emma, Emma => D);
+             end if;
+          end;
+       elsif R.Dac = 200 and then R.Fid = 24 and then Real_Bits = 168 then
+          declare
+             D : Water_Fields;
+          begin
+             Parse_Water (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub8_Water, Water => D);
+             end if;
+          end;
+       elsif R.Dac = 200 and then R.Fid = 40 and then Real_Bits = 168 then
+          declare
+             D : Signal40_Fields;
+          begin
+             Parse_Signal40 (Buf, Sub, Real_Bits, D, Sub_Error);
+             if Sub_Error = None then
+                R.Structured := True;
+                R.Detail := (Kind => Sub8_Signal40, Sig40 => D);
+             end if;
+          end;
+       end if;
+    end Dispatch_B8;
+
+    procedure Unpack
      (Payload   : String;
       Fill      : Natural;
       Buf       : out Message_Buffer;
@@ -606,22 +1755,23 @@ package body Ais_Spot.Decode is
       Real_Bits : Bit_Count;
       R         : out Addr_Bin_Fields;
       Error     : out Error_Kind)
-   with
-     Pre  => Cursor.Buffer_Matches (Buf, Cur)
-       and then Cur.Pos = 38
-       and then Real_Bits in 88 .. 1_008
-       and then Real_Bits <= Cur.Total_Bits,
-     Post =>
-       (if Error = None then Cur.Pos = Real_Bits)
-   is
-      V : Unsigned_32 := 0;
-      B : Boolean := False;
-   begin
-      R := (others => <>);
-      Error := Truncated;
-      Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
-      if Error /= None then return; end if;
-      R.Seqno := V;
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Buf'Length = 419
+        and then Cur.Pos = 38
+        and then Real_Bits in 88 .. 1_008
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+       B : Boolean := False;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Get_32 (Buf, Cur, Real_Bits, 2, V, Error);
+       if Error /= None then return; end if;
+       R.Seqno := V;
       Get_32 (Buf, Cur, Real_Bits, 30, V, Error);
       if Error /= None then return; end if;
       R.Dest := V;
@@ -639,6 +1789,7 @@ package body Ais_Spot.Decode is
       R.Data_Bits := Real_Bits - 88;
       Get_Data_Field (Buf, Cur, Real_Bits, R.Data_Bits, R.Data, Error);
       if Error /= None then return; end if;
+      Dispatch_B6 (Buf, Real_Bits, R);
    end Parse_B6;
 
    procedure Parse_B8
@@ -647,19 +1798,20 @@ package body Ais_Spot.Decode is
       Real_Bits : Bit_Count;
       R         : out Bcast_Fields;
       Error     : out Error_Kind)
-   with
-     Pre  => Cursor.Buffer_Matches (Buf, Cur)
-       and then Cur.Pos = 38
-       and then Real_Bits in 56 .. 1_008
-       and then Real_Bits <= Cur.Total_Bits,
-     Post =>
-       (if Error = None then Cur.Pos = Real_Bits)
-   is
-      V : Unsigned_32 := 0;
-   begin
-      R := (others => <>);
-      Error := Truncated;
-      Skip_Bits (Buf, Cur, Real_Bits, 2, Error);
+    with
+      Pre  => Cursor.Buffer_Matches (Buf, Cur)
+        and then Buf'Length = 419
+        and then Cur.Pos = 38
+        and then Real_Bits in 56 .. 1_008
+        and then Real_Bits <= Cur.Total_Bits,
+      Post =>
+        (if Error = None then Cur.Pos = Real_Bits)
+    is
+       V : Unsigned_32 := 0;
+    begin
+       R := (others => <>);
+       Error := Truncated;
+       Skip_Bits (Buf, Cur, Real_Bits, 2, Error);
       if Error /= None then return; end if;
       Get_32 (Buf, Cur, Real_Bits, 10, V, Error);
       if Error /= None then return; end if;
@@ -670,6 +1822,7 @@ package body Ais_Spot.Decode is
       R.Data_Bits := Real_Bits - 56;
       Get_Data_Field (Buf, Cur, Real_Bits, R.Data_Bits, R.Data, Error);
       if Error /= None then return; end if;
+      Dispatch_B8 (Buf, Real_Bits, R);
    end Parse_B8;
 
    procedure Parse_Sar

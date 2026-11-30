@@ -5,6 +5,20 @@ Format follows Keep a Changelog; versioning follows SemVer.
 
 ## [Unreleased]
 
+### Added
+
+- DAC/FID-structured decoding for fixed-length type 6/8 subtypes
+  (`Structured` + `Detail` on `B6`/`B8`): DAC 1 FI 12 DCI (144/360),
+  FI 16 persons (104/289), FI 18 clearance (360), FI 20 berthing
+  (360), FI 11 met (352), FI 19 signal (360), FI 31 met (368);
+  DAC 200 FI 10 static (168), FI 21 ETA (248), FI 22 RTA (232),
+  FI 23 EMMA (256), FI 24 water (168), FI 40 signal (168),
+  FI 55 persons (168); DAC 235 FI 10 AtoN monitoring (136).
+  Unknown (DAC, FID, length) triples stay envelope-only.
+- AUnit goldens `structured type 6/8 goldens` (17 vectors from the
+  independent Python oracle with field-level asserts); suite now
+  51 checks, still zero warnings, SPARK Silver clean.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added

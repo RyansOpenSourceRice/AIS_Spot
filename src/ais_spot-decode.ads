@@ -115,22 +115,354 @@ package Ais_Spot.Decode is
       Seqno : Seq_Array_4 := [others => 0];
    end record;
 
-   type Addr_Bin_Fields is record
-      Seqno     : Unsigned_32 := 0;
-      Dest      : Unsigned_32 := 0;
-      Retransmit : Boolean := False;
-      Dac       : Unsigned_32 := 0;
-      Fid       : Unsigned_32 := 0;
-      Data_Bits : Natural range 0 .. 1008 := 0;
-      Data      : Bin_Data_Buffer := [others => 0];
-   end record;
+    --  DAC/FID structured binary subtypes (v0.2.0, fixed lengths only).
+    --  Unknown (DAC, FID, length) triples leave Structured False and the
+    --  Detail discriminant at Sub*_None; the raw envelope fields (Dac, Fid,
+    --  Data_Bits, Data) always carry the payload bytes.
 
-   type Bcast_Fields is record
-      Dac       : Unsigned_32 := 0;
-      Fid       : Unsigned_32 := 0;
-      Data_Bits : Natural range 0 .. 1008 := 0;
-      Data      : Bin_Data_Buffer := [others => 0];
-   end record;
+    subtype Port_Code_5 is String (1 .. 5);
+    subtype Cargo_Text_20 is String (1 .. 20);
+    subtype Imd_Text_4 is String (1 .. 4);
+    subtype Port_Text_20 is String (1 .. 20);
+    subtype Dest_Code_5 is String (1 .. 5);
+    subtype Berth_Text_20 is String (1 .. 20);
+    subtype Vin_Text_8 is String (1 .. 8);
+    subtype Country_Code_2 is String (1 .. 2);
+    subtype Locode_Text_3 is String (1 .. 3);
+    subtype Section_Text_5 is String (1 .. 5);
+    subtype Terminal_Text_5 is String (1 .. 5);
+    subtype Hecto_Text_5 is String (1 .. 5);
+    subtype Station_Text_20 is String (1 .. 20);
+
+    type Emma_Value is range -255 .. 255;
+
+    type Dci_Fields is record
+       Last_Port     : Port_Code_5 := [others => ' '];
+       Last_Port_Len : Natural range 0 .. 5 := 0;
+       L_Month       : Unsigned_32 := 0;
+       L_Day         : Unsigned_32 := 0;
+       L_Hour        : Unsigned_32 := 0;
+       L_Minute      : Unsigned_32 := 0;
+       Next_Port     : Port_Code_5 := [others => ' '];
+       Next_Port_Len : Natural range 0 .. 5 := 0;
+       N_Month       : Unsigned_32 := 0;
+       N_Day         : Unsigned_32 := 0;
+       N_Hour        : Unsigned_32 := 0;
+       N_Minute      : Unsigned_32 := 0;
+       Dangerous     : Cargo_Text_20 := [others => ' '];
+       Dangerous_Len : Natural range 0 .. 20 := 0;
+       Imd           : Imd_Text_4 := [others => ' '];
+       Imd_Len       : Natural range 0 .. 4 := 0;
+       Un_Id         : Unsigned_32 := 0;
+       Amount        : Unsigned_32 := 0;
+       Unit          : Unsigned_32 := 0;
+    end record;
+
+    type Persons_Fields is record
+       Persons : Unsigned_32 := 0;
+    end record;
+
+    type Clearance_Fields is record
+       Linkage    : Unsigned_32 := 0;
+       Month      : Unsigned_32 := 0;
+       Day        : Unsigned_32 := 0;
+       Hour       : Unsigned_32 := 0;
+       Minute     : Unsigned_32 := 0;
+       Portname   : Port_Text_20 := [others => ' '];
+       Port_Len   : Natural range 0 .. 20 := 0;
+       Dest       : Dest_Code_5 := [others => ' '];
+       Dest_Len   : Natural range 0 .. 5 := 0;
+       Lon        : Integer_32 := 0;
+       Lat        : Integer_32 := 0;
+    end record;
+
+    type Berth_Service is
+      (Agent, Fuel, Chandler, Stevedore, Electrical, Water, Customs,
+       Cartage, Crane, Lift, Medical, Nav_Repair, Provisions, Ship_Repair,
+       Surveyor, Steam, Tugs, Solid_Waste, Liquid_Waste, Hazardous_Waste,
+       Ballast, Additional, Regional_1, Regional_2, Future_1, Future_2);
+
+    type Service_Array is array (Berth_Service) of Unsigned_32;
+
+    type Berthing_Fields is record
+       Linkage     : Unsigned_32 := 0;
+       Berth_Length : Unsigned_32 := 0;
+       Berth_Depth : Unsigned_32 := 0;
+       Position    : Unsigned_32 := 0;
+       Month       : Unsigned_32 := 0;
+       Day         : Unsigned_32 := 0;
+       Hour        : Unsigned_32 := 0;
+       Minute      : Unsigned_32 := 0;
+       Available   : Boolean := False;
+       Services    : Service_Array := [others => 0];
+       Berth_Name  : Berth_Text_20 := [others => ' '];
+       Berth_Len   : Natural range 0 .. 20 := 0;
+       Berth_Lon   : Integer_32 := 0;
+       Berth_Lat   : Integer_32 := 0;
+    end record;
+
+    type Eta_Fields is record
+       Country     : Country_Code_2 := [others => ' '];
+       Country_Len : Natural range 0 .. 2 := 0;
+       Locode      : Locode_Text_3 := [others => ' '];
+       Locode_Len  : Natural range 0 .. 3 := 0;
+       Section     : Section_Text_5 := [others => ' '];
+       Section_Len : Natural range 0 .. 5 := 0;
+       Terminal    : Terminal_Text_5 := [others => ' '];
+       Terminal_Len : Natural range 0 .. 5 := 0;
+       Hectometre  : Hecto_Text_5 := [others => ' '];
+       Hecto_Len   : Natural range 0 .. 5 := 0;
+       Month       : Unsigned_32 := 0;
+       Day         : Unsigned_32 := 0;
+       Hour        : Unsigned_32 := 0;
+       Minute      : Unsigned_32 := 0;
+       Tugs        : Unsigned_32 := 0;
+       Airdraught  : Unsigned_32 := 0;
+    end record;
+
+    type Rta_Fields is record
+       Country     : Country_Code_2 := [others => ' '];
+       Country_Len : Natural range 0 .. 2 := 0;
+       Locode      : Locode_Text_3 := [others => ' '];
+       Locode_Len  : Natural range 0 .. 3 := 0;
+       Section     : Section_Text_5 := [others => ' '];
+       Section_Len : Natural range 0 .. 5 := 0;
+       Terminal    : Terminal_Text_5 := [others => ' '];
+       Terminal_Len : Natural range 0 .. 5 := 0;
+       Hectometre  : Hecto_Text_5 := [others => ' '];
+       Hecto_Len   : Natural range 0 .. 5 := 0;
+       Month       : Unsigned_32 := 0;
+       Day         : Unsigned_32 := 0;
+       Hour        : Unsigned_32 := 0;
+       Minute      : Unsigned_32 := 0;
+       Status      : Unsigned_32 := 0;
+    end record;
+
+    type Persons200_Fields is record
+       Crew       : Unsigned_32 := 0;
+       Passengers : Unsigned_32 := 0;
+       Personnel  : Unsigned_32 := 0;
+    end record;
+
+    type AtonMon_Fields is record
+       Ana_Int  : Unsigned_32 := 0;
+       Ana_Ext1 : Unsigned_32 := 0;
+       Ana_Ext2 : Unsigned_32 := 0;
+       Racon    : Unsigned_32 := 0;
+       Light    : Unsigned_32 := 0;
+       Alarm    : Boolean := False;
+       Stat_Ext : Unsigned_32 := 0;
+       Off_Pos  : Boolean := False;
+    end record;
+
+    type Met_Fields is record
+       Lat         : Integer_32 := 0;
+       Lon         : Integer_32 := 0;
+       Day         : Unsigned_32 := 0;
+       Hour        : Unsigned_32 := 0;
+       Minute      : Unsigned_32 := 0;
+       Wind_Speed  : Unsigned_32 := 0;
+       Wind_Gust   : Unsigned_32 := 0;
+       Wind_Dir    : Unsigned_32 := 0;
+       Gust_Dir    : Unsigned_32 := 0;
+       Air_Temp    : Unsigned_32 := 0;
+       Humidity    : Unsigned_32 := 0;
+       Dew_Point   : Unsigned_32 := 0;
+       Pressure    : Unsigned_32 := 0;
+       Press_Trend : Unsigned_32 := 0;
+       Visibility  : Unsigned_32 := 0;
+       Water_Level : Unsigned_32 := 0;
+       Level_Trend : Unsigned_32 := 0;
+       C_Speed     : Unsigned_32 := 0;
+       C_Dir       : Unsigned_32 := 0;
+       C_Speed_2   : Unsigned_32 := 0;
+       C_Dir_2     : Unsigned_32 := 0;
+       C_Depth_2   : Unsigned_32 := 0;
+       C_Speed_3   : Unsigned_32 := 0;
+       C_Dir_3     : Unsigned_32 := 0;
+       C_Depth_3   : Unsigned_32 := 0;
+       Wave_Height : Unsigned_32 := 0;
+       Wave_Period : Unsigned_32 := 0;
+       Wave_Dir    : Unsigned_32 := 0;
+       Swell_Height : Unsigned_32 := 0;
+       Swell_Period : Unsigned_32 := 0;
+       Swell_Dir   : Unsigned_32 := 0;
+       Sea_State   : Unsigned_32 := 0;
+       Water_Temp  : Unsigned_32 := 0;
+       Precip_Type : Unsigned_32 := 0;
+       Salinity    : Unsigned_32 := 0;
+       Ice         : Unsigned_32 := 0;
+    end record;
+
+    type Signal_Fields is record
+       Linkage    : Unsigned_32 := 0;
+       Station    : Station_Text_20 := [others => ' '];
+       Station_Len : Natural range 0 .. 20 := 0;
+       Lon        : Integer_32 := 0;
+       Lat        : Integer_32 := 0;
+       Status     : Unsigned_32 := 0;
+       Signal     : Unsigned_32 := 0;
+       Hour       : Unsigned_32 := 0;
+       Minute     : Unsigned_32 := 0;
+       Nextsignal : Unsigned_32 := 0;
+    end record;
+
+    type Met31_Fields is record
+       Lon         : Integer_32 := 0;
+       Lat         : Integer_32 := 0;
+       Accuracy    : Boolean := False;
+       Day         : Unsigned_32 := 0;
+       Hour        : Unsigned_32 := 0;
+       Minute      : Unsigned_32 := 0;
+       Wind_Speed  : Unsigned_32 := 0;
+       Wind_Gust   : Unsigned_32 := 0;
+       Wind_Dir    : Unsigned_32 := 0;
+       Gust_Dir    : Unsigned_32 := 0;
+       Air_Temp    : Integer_32 := 0;
+       Humidity    : Unsigned_32 := 0;
+       Dew_Point   : Integer_32 := 0;
+       Pressure    : Unsigned_32 := 0;
+       Press_Trend : Unsigned_32 := 0;
+       Vis_Greater : Boolean := False;
+       Visibility  : Unsigned_32 := 0;
+       Water_Level : Unsigned_32 := 0;
+       Level_Trend : Unsigned_32 := 0;
+       C_Speed     : Unsigned_32 := 0;
+       C_Dir       : Unsigned_32 := 0;
+       C_Speed_2   : Unsigned_32 := 0;
+       C_Dir_2     : Unsigned_32 := 0;
+       C_Depth_2   : Unsigned_32 := 0;
+       C_Speed_3   : Unsigned_32 := 0;
+       C_Dir_3     : Unsigned_32 := 0;
+       C_Depth_3   : Unsigned_32 := 0;
+       Wave_Height : Unsigned_32 := 0;
+       Wave_Period : Unsigned_32 := 0;
+       Wave_Dir    : Unsigned_32 := 0;
+       Swell_Height : Unsigned_32 := 0;
+       Swell_Period : Unsigned_32 := 0;
+       Swell_Dir   : Unsigned_32 := 0;
+       Sea_State   : Unsigned_32 := 0;
+       Water_Temp  : Integer_32 := 0;
+       Precip_Type : Unsigned_32 := 0;
+       Salinity    : Unsigned_32 := 0;
+       Ice         : Unsigned_32 := 0;
+    end record;
+
+    type Static200_Fields is record
+       Vin        : Vin_Text_8 := [others => ' '];
+       Vin_Len    : Natural range 0 .. 8 := 0;
+       Length     : Unsigned_32 := 0;
+       Beam       : Unsigned_32 := 0;
+       Ship_Type  : Unsigned_32 := 0;
+       Hazard     : Unsigned_32 := 0;
+       Draught    : Unsigned_32 := 0;
+       Loaded     : Unsigned_32 := 0;
+       Speed_Q    : Boolean := False;
+       Course_Q   : Boolean := False;
+       Heading_Q  : Boolean := False;
+    end record;
+
+    type Emma_Fields is record
+       Start_Year   : Unsigned_32 := 0;
+       Start_Month  : Unsigned_32 := 0;
+       Start_Day    : Unsigned_32 := 0;
+       End_Year     : Unsigned_32 := 0;
+       End_Month    : Unsigned_32 := 0;
+       End_Day      : Unsigned_32 := 0;
+       Start_Hour   : Unsigned_32 := 0;
+       Start_Minute : Unsigned_32 := 0;
+       End_Hour     : Unsigned_32 := 0;
+       End_Minute   : Unsigned_32 := 0;
+       Start_Lon    : Integer_32 := 0;
+       Start_Lat    : Integer_32 := 0;
+       End_Lon      : Integer_32 := 0;
+       End_Lat      : Integer_32 := 0;
+       Etype        : Unsigned_32 := 0;
+       Min          : Emma_Value := 0;
+       Max          : Emma_Value := 0;
+       Intensity    : Unsigned_32 := 0;
+       Wind         : Unsigned_32 := 0;
+    end record;
+
+    type Gauge_Entry is record
+       Id    : Unsigned_32 := 0;
+       Level : Integer_32 := 0;
+    end record;
+
+    type Gauge_Array is array (Positive range 1 .. 4) of Gauge_Entry;
+
+    type Water_Fields is record
+       Country     : Country_Code_2 := [others => ' '];
+       Country_Len : Natural range 0 .. 2 := 0;
+       Gauges      : Gauge_Array :=
+         [others => (Id => 0, Level => 0)];
+       Ngauges     : Natural range 0 .. 4 := 0;
+    end record;
+
+    type Signal40_Fields is record
+       Lon       : Integer_32 := 0;
+       Lat       : Integer_32 := 0;
+       Form      : Unsigned_32 := 0;
+       Facing    : Unsigned_32 := 0;
+       Direction : Unsigned_32 := 0;
+       Status    : Unsigned_32 := 0;
+    end record;
+
+    type Sub6_Kind is
+      (Sub6_None, Sub6_Dci, Sub6_Persons, Sub6_Clearance, Sub6_Berthing,
+       Sub6_Eta, Sub6_Rta, Sub6_Persons200, Sub6_Aton);
+
+    type Addr_Detail (Kind : Sub6_Kind := Sub6_None) is record
+       case Kind is
+          when Sub6_None       => null;
+          when Sub6_Dci        => Dci : Dci_Fields;
+          when Sub6_Persons    => Persons : Persons_Fields;
+          when Sub6_Clearance  => Clear : Clearance_Fields;
+          when Sub6_Berthing   => Berth : Berthing_Fields;
+          when Sub6_Eta        => Eta : Eta_Fields;
+          when Sub6_Rta        => Rta : Rta_Fields;
+          when Sub6_Persons200 => P200 : Persons200_Fields;
+          when Sub6_Aton       => Aton : AtonMon_Fields;
+       end case;
+    end record;
+
+    type Sub8_Kind is
+      (Sub8_None, Sub8_Met, Sub8_Signal, Sub8_Met31, Sub8_Static200,
+       Sub8_Emma, Sub8_Water, Sub8_Signal40);
+
+    type Bcast_Detail (Kind : Sub8_Kind := Sub8_None) is record
+       case Kind is
+          when Sub8_None      => null;
+          when Sub8_Met       => Met : Met_Fields;
+          when Sub8_Signal    => Sig : Signal_Fields;
+          when Sub8_Met31     => Met31 : Met31_Fields;
+          when Sub8_Static200 => St200 : Static200_Fields;
+          when Sub8_Emma      => Emma : Emma_Fields;
+          when Sub8_Water     => Water : Water_Fields;
+          when Sub8_Signal40  => Sig40 : Signal40_Fields;
+       end case;
+    end record;
+
+    type Addr_Bin_Fields is record
+       Seqno      : Unsigned_32 := 0;
+       Dest       : Unsigned_32 := 0;
+       Retransmit : Boolean := False;
+       Dac        : Unsigned_32 := 0;
+       Fid        : Unsigned_32 := 0;
+       Data_Bits  : Natural range 0 .. 1008 := 0;
+       Data       : Bin_Data_Buffer := [others => 0];
+       Structured : Boolean := False;
+       Detail     : Addr_Detail;
+    end record;
+
+    type Bcast_Fields is record
+       Dac        : Unsigned_32 := 0;
+       Fid        : Unsigned_32 := 0;
+       Data_Bits  : Natural range 0 .. 1008 := 0;
+       Data       : Bin_Data_Buffer := [others => 0];
+       Structured : Boolean := False;
+       Detail     : Bcast_Detail;
+    end record;
 
    type Sar_Fields is record
       Alt      : Unsigned_32 := 0;
