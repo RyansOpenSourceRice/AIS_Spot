@@ -1,0 +1,26 @@
+name = "ais_spot"
+description = "SPARK Silver AIS decoder over NMEA AIVDM/AIVDO"
+version = "0.1.0"
+tags = ["ais", "nmea", "aivdm", "aivdo", "spark", "decoder", "maritime"]
+licenses = "Apache-2.0"
+website = "https://github.com/RyansOpenSourceRice/AIS_Spot"
+
+authors = ["Ryan"]
+maintainers = ["Ryan <ryan@example.com>"]
+maintainers-logins = ["RyansOpenSourceRice"]
+
+[[depends-on]]
+spark_bits = "~0.1.0"
+
+[[depends-on]]
+gnatprove = "^16.1.0"
+
+[[depends-on]]
+aunit = "^26.0.0"
+
+[[pins]]
+spark_bits = { url='https://github.com/RyansOpenSourceRice/spark-bits.git' }
+
+[[actions]]
+type = "test"
+command = ["sh", "scripts/alr-test.sh"]
