@@ -16,8 +16,13 @@ Format follows Keep a Changelog; versioning follows SemVer.
   FI 55 persons (168); DAC 235 FI 10 AtoN monitoring (136).
   Unknown (DAC, FID, length) triples stay envelope-only.
 - AUnit goldens `structured type 6/8 goldens` (17 vectors from the
-  independent Python oracle with field-level asserts); suite now
-  51 checks, still zero warnings, SPARK Silver clean.
+  independent Python oracle with field-level asserts) plus
+  `unknown DAC/FID stays envelope-only` (7 live-corpus triples:
+  DAC 1 FI 32, DAC 1 FI 40, DAC 200 FI 3, DAC 669 FI 11,
+  DAC 1 FI 16 in 296/720-bit forms; plus the 168-bit DAC 1/FI 18
+  short form, which gpsd accepts and we decode as clearance with a
+  truncated 8-char portname and no dest/lon/lat tail); suite now
+  52 checks, still zero warnings, SPARK Silver clean.
 
 ## [0.1.0] - 2026-11-29
 

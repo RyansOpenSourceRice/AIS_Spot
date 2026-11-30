@@ -57,6 +57,7 @@ package body Ais_Tests.Decode_Suite is
    procedure Test_Helpers (T : in out Test_Cases.Test_Case'Class);
    procedure Test_Struct6 (T : in out Test_Cases.Test_Case'Class);
    procedure Test_Struct8 (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Unknown (T : in out Test_Cases.Test_Case'Class);
 
    overriding function Name (T : Test) return Message_String is
    begin
@@ -109,6 +110,8 @@ package body Ais_Tests.Decode_Suite is
         (T, Test_Struct6'Access, "structured type 6 goldens");
       Registration.Register_Routine
         (T, Test_Struct8'Access, "structured type 8 goldens");
+      Registration.Register_Routine
+        (T, Test_Unknown'Access, "unknown DAC/FID stays envelope-only");
    end Register_Tests;
 
    procedure Decode_Lines
@@ -152,6 +155,58 @@ package body Ais_Tests.Decode_Suite is
       Msg := Parse_Message (Payload (1 .. Payload_Len), Fill);
       Error := Msg.Status;
    end Decode_Lines;
+
+   procedure Decode_Lines3
+     (L1, L2, L3 : String;
+      Msg        : in out Decoded_Message; Error : out Error_Kind)
+   is
+      S : Sentence;
+      A : Assembler;
+      Complete : Boolean := False;
+      Payload : Group_Buffer := [others => ' '];
+      Payload_Len : Natural := 0;
+      Fill : Fill_Type := 0;
+   begin
+      Error := Bad_Reassembly;
+      Parse_Line (L1, S, Error);
+      if Error /= None then
+         return;
+      end if;
+      Feed (A, S, Complete, Payload, Payload_Len, Fill, Error);
+      if Error /= None then
+         return;
+      end if;
+      if Complete then
+         Error := Bad_Reassembly;
+         return;
+      end if;
+      Parse_Line (L2, S, Error);
+      if Error /= None then
+         return;
+      end if;
+      Feed (A, S, Complete, Payload, Payload_Len, Fill, Error);
+      if Error /= None then
+         return;
+      end if;
+      if Complete then
+         Error := Bad_Reassembly;
+         return;
+      end if;
+      Parse_Line (L3, S, Error);
+      if Error /= None then
+         return;
+      end if;
+      Feed (A, S, Complete, Payload, Payload_Len, Fill, Error);
+      if Error /= None then
+         return;
+      end if;
+      if not Complete then
+         Error := Bad_Reassembly;
+         return;
+      end if;
+      Msg := Parse_Message (Payload (1 .. Payload_Len), Fill);
+      Error := Msg.Status;
+   end Decode_Lines3;
 
    procedure Check_Ok
      (Line : String; Msg : out Decoded_Message; Kind : Msg_Id_Type;
@@ -849,6 +904,109 @@ package body Ais_Tests.Decode_Suite is
       Assert (Msg.B8.Detail.Sig40.Direction = 2, "sig40 direction");
       Assert (Msg.B8.Detail.Sig40.Status = 7, "sig40 status");
    end Test_Struct8;
+
+   procedure Test_Unknown (T : in out Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Msg : Decoded_Message;
+      Error : Error_Kind;
+   begin
+       --  Live-corpus triples with no structured layout stay
+       --  envelope-only: Structured False, Detail Kind None. The one
+       --  exception is the 168-bit DAC1/FI18 short form, which gpsd
+       --  accepts (RANGE_CHECK6(168, 1008)) and we decode as clearance.
+       --  gpsd FI18 short form (RANGE_CHECK6(168, 1008)): 168-bit
+       --  messages carry linkage/time + truncated 8-char portname and
+       --  no dest/lon/lat tail, so they decode Structured.
+       Check_Ok
+         ("!AIVDM,1,1,,B,6h2E3MDrDRiB0580@00000000000,0*04", Msg, 6, T);
+       Assert (Msg.MMSI = 2_442_101, "u mmsi");
+       Assert (Msg.B6.Seqno = 1, "u seqno");
+       Assert (Msg.B6.Dest = 244_615_956, "u dest");
+       Assert (Msg.B6.Dac = 1, "dac 1");
+       Assert (Msg.B6.Fid = 18, "fid 18");
+       Assert (Msg.B6.Data_Bits = 80, "u data bits");
+       Assert (Msg.B6.Structured, "u18 short structured");
+       Assert (Msg.B6.Detail.Kind = Sub6_Clearance, "u18 clearance");
+       Assert (Msg.B6.Detail.Clear.Linkage = 1, "u18 linkage");
+       Assert (Msg.B6.Detail.Clear.Month = 0, "u18 month");
+       Assert (Msg.B6.Detail.Clear.Day = 0, "u18 day");
+       Assert (Msg.B6.Detail.Clear.Hour = 0, "u18 hour");
+       Assert (Msg.B6.Detail.Clear.Minute = 0, "u18 minute");
+       Assert (Msg.B6.Detail.Clear.Port_Len = 0, "u18 port len");
+       Assert (Msg.B6.Detail.Clear.Dest_Len = 0, "u18 no dest");
+       Assert (Msg.B6.Data (1) = 16#00#, "u data 1");
+       Assert (Msg.B6.Data (2) = 16#40#, "u data 2");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,6h2E3MHrg19P0600@00000000000,0*02", Msg, 6, T);
+      Assert (Msg.B6.Seqno = 2, "u32 seqno");
+      Assert (Msg.B6.Dest = 246_351_000, "u32 dest");
+      Assert (Msg.B6.Dac = 1, "dac 1 (32)");
+      Assert (Msg.B6.Fid = 32, "fid 32");
+      Assert (Msg.B6.Data_Bits = 80, "u32 data bits");
+      Assert (not Msg.B6.Structured, "u32 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u32 detail none");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,63u?;TP0`QJ<06P000,4*43", Msg, 6, T);
+      Assert (Msg.MMSI = 265_538_450, "u40 mmsi");
+      Assert (Msg.B6.Dac = 1, "dac 1 (40)");
+      Assert (Msg.B6.Fid = 40, "fid 40");
+      Assert (Msg.B6.Data_Bits = 16, "u40 data bits");
+      Assert (not Msg.B6.Structured, "u40 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u40 detail none");
+      Assert (Msg.B6.Data (1) = 16#00#, "u40 data 1");
+      Assert (Msg.B6.Data (2) = 16#00#, "u40 data 2");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,601uEPprEH2@<P<j00,4*32", Msg, 6, T);
+      Assert (Msg.MMSI = 2_053_507, "u200 mmsi");
+      Assert (Msg.B6.Dac = 200, "dac 200 (3)");
+      Assert (Msg.B6.Fid = 3, "fid 3");
+      Assert (Msg.B6.Data_Bits = 16, "u200 data bits");
+      Assert (not Msg.B6.Structured, "u200 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u200 detail none");
+      Assert (Msg.B6.Data (1) = 16#32#, "u200 data 1");
+
+      Check_Ok
+        ("!AIVDM,1,1,,B,6B?n;be:cbapalgc;i6?Ow4,2*4A", Msg, 6, T);
+      Assert (Msg.MMSI = 150_834_090, "u669 mmsi");
+      Assert (Msg.B6.Seqno = 3, "u669 seqno");
+      Assert (Msg.B6.Dac = 669, "dac 669");
+      Assert (Msg.B6.Fid = 11, "fid 11 (669)");
+      Assert (Msg.B6.Data_Bits = 48, "u669 data bits");
+      Assert (not Msg.B6.Structured, "u669 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "u669 detail none");
+      Assert (Msg.B6.Data (1) = 16#EB#, "u669 data 1");
+      Assert (Msg.B6.Data (4) = 16#8F#, "u669 data 4");
+
+      Check_Ok
+        ("!AIVDM,1,1,,A,802At?00D000qFap02:lA0b@?3fw0001<:iFP2:rf0cCGp0w00,4*5E",
+         Msg, 8, T);
+      Assert (Msg.MMSI = 2_391_100, "u8 mmsi");
+      Assert (Msg.B8.Dac = 1, "dac 1 (16)");
+      Assert (Msg.B8.Fid = 16, "fid 16");
+      Assert (Msg.B8.Data_Bits = 240, "u8 data bits");
+      Assert (not Msg.B8.Structured, "u8 unstructured");
+      Assert (Msg.B8.Detail.Kind = Sub8_None, "u8 detail none");
+      Assert (Msg.B8.Data (3) = 16#E5#, "u8 data 3");
+      Assert (Msg.B8.Data (4) = 16#6A#, "u8 data 4");
+
+      --  Three-part group, 776-bit DAC 1 FI 16 envelope.
+      Decode_Lines3
+        ("!AIVDM,3,1,0,A,802UMp@0D002G`lCH2FuR@mE8;;w2d00001h82F0@hm;gh0w00010Wk3<2FG,0*00",
+         "!AIVDM,3,2,0,A,ePm;5@0w0000iLBaP2F4khlwAH0w0000u7fUP2G=u0m3T@0w00010W:s02F>,0*72",
+         "!AIVDM,3,3,0,A,Ghm4utWw2P,4*27", Msg, Error);
+      Assert (Error = None, "u8 multi decodes");
+      Assert (Msg.Kind = 8, "u8 multi kind");
+      Assert (Msg.MMSI = 2_711_009, "u8 multi mmsi");
+      Assert (Msg.B8.Dac = 1, "dac 1 (multi)");
+      Assert (Msg.B8.Fid = 16, "fid 16 (multi)");
+      Assert (Msg.B8.Data_Bits = 720, "u8 multi data bits");
+      Assert (not Msg.B8.Structured, "u8 multi unstructured");
+      Assert (Msg.B8.Detail.Kind = Sub8_None, "u8 multi detail none");
+      Assert (Msg.B8.Data (2) = 16#02#, "u8 multi data 2");
+   end Test_Unknown;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is
       use AUnit.Test_Suites;
