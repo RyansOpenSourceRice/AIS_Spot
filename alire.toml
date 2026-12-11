@@ -1,6 +1,6 @@
 name = "ais_spot"
 description = "SPARK Silver AIS decoder over NMEA AIVDM/AIVDO"
-version = "0.1.0"
+version = "0.3.0"
 tags = ["ais", "nmea", "aivdm", "aivdo", "spark", "decoder", "maritime"]
 licenses = "Apache-2.0"
 website = "https://github.com/RyansOpenSourceRice/AIS_Spot"

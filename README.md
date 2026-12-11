@@ -25,12 +25,27 @@ begin
 - NMEA 0183 framing for `!AIVDM` / `!AIVDO` with XOR checksum verification.
 - Multi-sentence reassembly (type 5 voyage data and friends), keyed on talker, channel, sequence id, and sentence numbers.
 - Typed decoders for all 27 message types (position, static/voyage, Class B, AtoN, safety text, binary, channel management, long-range, ...).
+- Structured DAC/FID decoding for the IMO236/IMO289/Inland type 6/8 set: DCI, persons, clearance, berthing, tidal windows, area notices, routes, text descriptions, met/hydro, VTS targets, weather from ship, and the inland static/water/EMMA messages. Unknown triples stay raw.
+- `Ais_Spot.Static_Cache`: optional fixed-size cache that joins type 24A names with type 24B callsigns/dimensions for the same MMSI.
 - 6-bit armor, text, and binary payload handling on top of [spark-bits](https://github.com/RyansOpenSourceRice/spark-bits) — fail-closed, no exceptions.
 
 ## What it does not do
 
 - No RF demodulation, no serial-port I/O, no network clients — it starts at NMEA lines.
-- No DAC/FID-specific binary payload interpretation for types 6/8 (raw bits are exposed; structured subtypes are a roadmap item).
+- Not every vendor/regional DAC-FID pair is interpreted; unknown triples remain envelope-only (`Structured = False`) with the raw bits exposed.
 - Not affiliated with ITU, IEC, or NMEA; field maps follow ITU-R M.1371 as documented in the open AIVDM reference and gpsd's decoder offsets.
+
+## Static-data cache
+
+```ada
+with Ais_Spot.Static_Cache; use Ais_Spot.Static_Cache;
+
+Cache : Cache;
+Info  : Static_Info;
+--  Feed every decoded message; 24A/24B may arrive in either order.
+Observe (Cache, Msg);
+Info := Lookup (Cache, Msg.MMSI);
+--  Info.Name (1 .. Info.Name_Len), Info.Callsign, Info.Ship_Type, ...
+```
 
 See [SPECIFICATION.md](SPECIFICATION.md) for the contract, [DESIGN.md](DESIGN.md) for the rationale, and [examples/](examples/) for three small programs.

@@ -5,6 +5,7 @@ with AUnit.Test_Suites; use AUnit.Test_Suites;
 with Ais_Tests.Nmea_Suite;
 with Ais_Tests.Reassembly_Suite;
 with Ais_Tests.Decode_Suite;
+with Ais_Tests.Static_Suite;
 
 package body Ais_Tests is
 
@@ -14,6 +15,7 @@ package body Ais_Tests is
       S.Add_Test (Nmea_Suite.Suite);
       S.Add_Test (Reassembly_Suite.Suite);
       S.Add_Test (Decode_Suite.Suite);
+      S.Add_Test (Static_Suite.Suite);
       return S;
    end Suite;
 

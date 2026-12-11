@@ -24,6 +24,23 @@
 - Type 22 addressed mode is decoded through a 70-bit sub-cursor: the
   addressed flag sits after the region it controls, so the region is
   buffered first and interpreted once the flag is known.
+- v0.3 structured subtypes consume element-sized records (93/88-bit
+  tidal points, 87-bit sub-areas, 17-bit cargoes, 55-bit waypoints,
+  122-bit VTS targets). Each parser requires every element it counts
+  to be present in full; a short tail stays envelope-only instead of
+  producing a truncated record. Area sub-areas use one flat record
+  type (all shape fields, unused ones zero) so the array stays
+  definite and provable; shape-specific field use is documented in
+  `SPECIFICATION.md`.
+- `Ais_Spot.Static_Cache` is a caller-owned value type, not global
+  state: `Observe`/`Lookup` keep decoding stateless while enabling
+  24A/24B joins. Round-robin replacement keeps the proof and the
+  memory bound trivial compared with an LRU clock.
+- Overlong live frames are a corpus contract, not an accident: real
+  feed lines beyond a type's documented tolerance must return
+  `Bad_Length` (types 15/16/20 at 168/168/186/162 bits), while the
+  tolerated overlong forms (type 27 168, type 5 424) keep their full
+  `Bit_Length`. Tests come from gpsd's `test/sample.aivdm`.
 
 ## Layout evidence (why these widths)
 
@@ -61,8 +78,9 @@ bits rejected; type 24A only 160/168; type 26 data kept whole (no
 - DAC/FID-structured type 6/8 interpretation in v0.1. Rejected: the
   subtype tables are a second project-sized surface; raw bits plus
   dac/fid is the honest v0.1 contract.
-- Stateful 24A/24B name joining. Rejected: keeps decoding stateless
-  and the proof small; revisit with an opt-in cache in v0.2.
+- Stateful 24A/24B name joining in the decoder itself. Rejected for
+  `Decode` (keeps decoding stateless and the proof small); delivered
+  in v0.3 as the opt-in, caller-owned `Ais_Spot.Static_Cache`.
 - Accepting gpsd's overlapping type-7 seqno offsets. Rejected: the
   packed reading matches the documented totals exactly.
 
@@ -79,10 +97,11 @@ within budget.
 
 ## Verification story
 
-Build (`alr build`) → AUnit suite (`alr test`, 48 checks, one vector
-per message type 1-27 from an independent Python oracle) → examples
+Build (`alr build`) → AUnit suite (`alr test`, 61 checks, one vector
+per message type 1-27 from an independent Python oracle plus
+v0.3 subtype, live-corpus and overlong-frame goldens) → examples
 (`examples.gpr`: single, voyage, stream) → `gnatprove --mode=silver
---level=2` (zero unproved checks).
+--level=2` (zero unproved checks; 1707 checks at v0.3.0).
 
 ## Scanner coverage (§9/§29 — documented skips)
 
