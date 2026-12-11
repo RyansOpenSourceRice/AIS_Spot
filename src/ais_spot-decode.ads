@@ -115,10 +115,11 @@ package Ais_Spot.Decode is
       Seqno : Seq_Array_4 := [others => 0];
    end record;
 
-    --  DAC/FID structured binary subtypes (v0.2.0, fixed lengths only).
-    --  Unknown (DAC, FID, length) triples leave Structured False and the
-    --  Detail discriminant at Sub*_None; the raw envelope fields (Dac, Fid,
-    --  Data_Bits, Data) always carry the payload bytes.
+    --  DAC/FID structured binary subtypes (v0.2 fixed forms plus the
+    --  v0.3 IMO289 variable forms). Unknown (DAC, FID, length) triples
+    --  leave Structured False and the Detail discriminant at Sub*_None;
+    --  the raw envelope fields (Dac, Fid, Data_Bits, Data) always carry
+    --  the payload bytes.
 
     subtype Port_Code_5 is String (1 .. 5);
     subtype Cargo_Text_20 is String (1 .. 20);
@@ -408,9 +409,233 @@ package Ais_Spot.Decode is
        Status    : Unsigned_32 := 0;
     end record;
 
+    --  Tidal window (DAC 1 FI 14 IMO236, DAC 1 FI 32 IMO289).
+    --  Raw values only: FI 14 carries latitude first at 1/10000 minute,
+    --  FI 32 longitude first at 1/1000 minute (Imo289 marks the layout).
+    type Tidal_Point is record
+       Lon         : Integer_32 := 0;
+       Lat         : Integer_32 := 0;
+       From_Hour   : Unsigned_32 := 0;
+       From_Minute : Unsigned_32 := 0;
+       To_Hour     : Unsigned_32 := 0;
+       To_Minute   : Unsigned_32 := 0;
+       Direction   : Unsigned_32 := 0;
+       Speed       : Unsigned_32 := 0;
+    end record;
+
+    type Tidal_Array_3 is array (Positive range 1 .. 3) of Tidal_Point;
+
+    type Tidal_Fields is record
+       Imo289 : Boolean := False;
+       Month  : Unsigned_32 := 0;
+       Day    : Unsigned_32 := 0;
+       Count  : Natural range 0 .. 3 := 0;
+       Points : Tidal_Array_3 :=
+         [others => Tidal_Point'(others => <>)];
+    end record;
+
+    --  Area notice (DAC 1 FI 23 addressed, DAC 1 FI 22 broadcast).
+    --  Header plus 1-10 fixed 87-bit sub-area records. All shape fields
+    --  live in one flat record so the array is definite; fields that do
+    --  not apply to a shape stay zero.
+    Max_Subareas : constant := 10;
+
+    subtype Area_Text_14 is String (1 .. 14);
+
+    type Bearing_Array_4 is array (Positive range 1 .. 4) of Unsigned_32;
+
+    type Subarea_Fields is record
+       Shape       : Unsigned_32 := 0;
+       Scale       : Unsigned_32 := 0;
+       Lon         : Integer_32 := 0;
+       Lat         : Integer_32 := 0;
+       Precision   : Unsigned_32 := 0;
+       Radius      : Unsigned_32 := 0;
+       East        : Unsigned_32 := 0;
+       North       : Unsigned_32 := 0;
+       Orientation : Unsigned_32 := 0;
+       Left_Bound  : Unsigned_32 := 0;
+       Right_Bound : Unsigned_32 := 0;
+       Bearings    : Bearing_Array_4 := [others => 0];
+       Distances   : Bearing_Array_4 := [others => 0];
+       Text        : Area_Text_14 := [others => ' '];
+       Text_Len    : Natural range 0 .. 14 := 0;
+    end record;
+
+    type Subarea_Array_10 is array (Positive range 1 .. Max_Subareas)
+      of Subarea_Fields;
+
+    type Area_Fields is record
+       Linkage  : Unsigned_32 := 0;
+       Notice   : Unsigned_32 := 0;
+       Month    : Unsigned_32 := 0;
+       Day      : Unsigned_32 := 0;
+       Hour     : Unsigned_32 := 0;
+       Minute   : Unsigned_32 := 0;
+       Duration : Unsigned_32 := 0;
+       Count    : Natural range 0 .. Max_Subareas := 0;
+       Subareas : Subarea_Array_10 :=
+         [others => Subarea_Fields'(others => <>)];
+    end record;
+
+    --  Dangerous cargo indication, IMO289 layout (DAC 1 FI 25).
+    type Cargo_Entry is record
+       Code    : Unsigned_32 := 0;
+       Subtype_Code : Unsigned_32 := 0;
+    end record;
+
+    type Cargo_Array_28 is array (Positive range 1 .. 28) of Cargo_Entry;
+
+    type Dci289_Fields is record
+       Unit   : Unsigned_32 := 0;
+       Amount : Unsigned_32 := 0;
+       Count  : Natural range 0 .. 28 := 0;
+       Cargos : Cargo_Array_28 :=
+         [others => (Code => 0, Subtype_Code => 0)];
+    end record;
+
+    --  Route information, IMO289 addressed layout (DAC 1 FI 28).
+    type Waypoint_Entry is record
+       Lon : Integer_32 := 0;
+       Lat : Integer_32 := 0;
+    end record;
+
+    type Waypoint_Array_16 is array (Positive range 1 .. 16)
+      of Waypoint_Entry;
+
+    type Route_Fields is record
+       Linkage   : Unsigned_32 := 0;
+       Sender    : Unsigned_32 := 0;
+       Route_Type : Unsigned_32 := 0;
+       Month     : Unsigned_32 := 0;
+       Day       : Unsigned_32 := 0;
+       Hour      : Unsigned_32 := 0;
+       Minute    : Unsigned_32 := 0;
+       Duration  : Unsigned_32 := 0;
+       Waycount  : Unsigned_32 := 0;
+       Count     : Natural range 0 .. 16 := 0;
+       Waypoints : Waypoint_Array_16 :=
+         [others => (Lon => 0, Lat => 0)];
+    end record;
+
+    --  Text description, IMO289 addressed layout (DAC 1 FI 30).
+    subtype Text_155 is String (1 .. 155);
+
+    type Text6_Fields is record
+       Linkage  : Unsigned_32 := 0;
+       Text     : Text_155 := [others => ' '];
+       Text_Len : Natural range 0 .. 155 := 0;
+    end record;
+
+    --  Extended ship static and voyage data, IMO236 (DAC 1 FI 15).
+    type Ext_Static_Fields is record
+       Airdraught : Unsigned_32 := 0;
+    end record;
+
+    --  VTS-generated/synthetic targets, IMO289 (DAC 1 FI 17).
+    type Target_Entry is record
+       Id_Type : Unsigned_32 := 0;
+       Id      : Unsigned_64 := 0;
+       Lat     : Integer_32 := 0;
+       Lon     : Integer_32 := 0;
+       Course  : Unsigned_32 := 0;
+       Second  : Unsigned_32 := 0;
+       Speed   : Unsigned_32 := 0;
+    end record;
+
+    type Target_Array_4 is array (Positive range 1 .. 4)
+      of Target_Entry;
+
+    type Vts_Fields is record
+       Count   : Natural range 0 .. 4 := 0;
+       Targets : Target_Array_4 :=
+         [others => Target_Entry'(others => <>)];
+    end record;
+
+    --  Weather observation report from ship, IMO289 (DAC 1 FI 21).
+    --  Both layouts are fixed at 360 bits and selected by the WMO bit.
+    subtype Wx_Location_20 is String (1 .. 20);
+
+    type Wx_Fields is record
+       Location    : Wx_Location_20 := [others => ' '];
+       Location_Len : Natural range 0 .. 20 := 0;
+       Lon         : Integer_32 := 0;
+       Lat         : Integer_32 := 0;
+       Day         : Unsigned_32 := 0;
+       Hour        : Unsigned_32 := 0;
+       Minute      : Unsigned_32 := 0;
+       Weather     : Unsigned_32 := 0;
+       Vis_Limit   : Boolean := False;
+       Visibility  : Unsigned_32 := 0;
+       Humidity    : Unsigned_32 := 0;
+       Wind_Speed  : Unsigned_32 := 0;
+       Wind_Dir    : Unsigned_32 := 0;
+       Pressure    : Unsigned_32 := 0;
+       Press_Trend : Unsigned_32 := 0;
+       Air_Temp    : Unsigned_32 := 0;
+       Water_Temp  : Unsigned_32 := 0;
+       Wave_Period : Unsigned_32 := 0;
+       Wave_Height : Unsigned_32 := 0;
+       Wave_Dir    : Unsigned_32 := 0;
+       Swell_Height : Unsigned_32 := 0;
+       Swell_Dir   : Unsigned_32 := 0;
+       Swell_Period : Unsigned_32 := 0;
+    end record;
+
+    type Wx_Wmo_Fields is record
+       Lon          : Integer_32 := 0;
+       Lat          : Integer_32 := 0;
+       Month        : Unsigned_32 := 0;
+       Day          : Unsigned_32 := 0;
+       Hour         : Unsigned_32 := 0;
+       Minute       : Unsigned_32 := 0;
+       Course       : Unsigned_32 := 0;
+       Speed        : Unsigned_32 := 0;
+       Heading      : Unsigned_32 := 0;
+       Pressure     : Unsigned_32 := 0;
+       Press_Delta  : Unsigned_32 := 0;
+       Press_Trend  : Unsigned_32 := 0;
+       True_Wind_Dir : Unsigned_32 := 0;
+       True_Wind_Speed : Unsigned_32 := 0;
+       Rel_Wind_Dir : Unsigned_32 := 0;
+       Rel_Wind_Speed : Unsigned_32 := 0;
+       Max_Gust_Speed : Unsigned_32 := 0;
+       Max_Gust_Dir : Unsigned_32 := 0;
+       Air_Temp     : Unsigned_32 := 0;
+       Humidity     : Unsigned_32 := 0;
+       Sea_Temp     : Unsigned_32 := 0;
+       Visibility   : Unsigned_32 := 0;
+       Weather      : Unsigned_32 := 0;
+       Past_Weather_1 : Unsigned_32 := 0;
+       Past_Weather_2 : Unsigned_32 := 0;
+       Total_Cloud  : Unsigned_32 := 0;
+       Low_Cloud_Amount : Unsigned_32 := 0;
+       Low_Cloud_Type : Unsigned_32 := 0;
+       Mid_Cloud_Type : Unsigned_32 := 0;
+       High_Cloud_Type : Unsigned_32 := 0;
+       Cloud_Base   : Unsigned_32 := 0;
+       Wave_Period  : Unsigned_32 := 0;
+       Wave_Height  : Unsigned_32 := 0;
+       Swell_Dir_1  : Unsigned_32 := 0;
+       Swell_Period_1 : Unsigned_32 := 0;
+       Swell_Height_1 : Unsigned_32 := 0;
+       Swell_Dir_2  : Unsigned_32 := 0;
+       Swell_Period_2 : Unsigned_32 := 0;
+       Swell_Height_2 : Unsigned_32 := 0;
+       Ice_Deposit  : Unsigned_32 := 0;
+       Ice_Rate     : Unsigned_32 := 0;
+       Ice_Cause    : Unsigned_32 := 0;
+       Sea_Ice      : Unsigned_32 := 0;
+       Ice_Type     : Unsigned_32 := 0;
+       Ice_State    : Unsigned_32 := 0;
+       Ice_Develop  : Unsigned_32 := 0;
+       Ice_Bearing  : Unsigned_32 := 0;
+    end record;
+
     type Sub6_Kind is
       (Sub6_None, Sub6_Dci, Sub6_Persons, Sub6_Clearance, Sub6_Berthing,
-       Sub6_Eta, Sub6_Rta, Sub6_Persons200, Sub6_Aton);
+       Sub6_Eta, Sub6_Rta, Sub6_Persons200, Sub6_Aton, Sub6_Tidal,
+       Sub6_Area, Sub6_Dci289, Sub6_Route, Sub6_Text, Sub6_Tidal289);
 
     type Addr_Detail (Kind : Sub6_Kind := Sub6_None) is record
        case Kind is
@@ -423,12 +648,19 @@ package Ais_Spot.Decode is
           when Sub6_Rta        => Rta : Rta_Fields;
           when Sub6_Persons200 => P200 : Persons200_Fields;
           when Sub6_Aton       => Aton : AtonMon_Fields;
+          when Sub6_Tidal      => Tidal : Tidal_Fields;
+          when Sub6_Area       => Area : Area_Fields;
+          when Sub6_Dci289     => Dci289 : Dci289_Fields;
+          when Sub6_Route      => Route : Route_Fields;
+          when Sub6_Text       => Txt : Text6_Fields;
+          when Sub6_Tidal289   => Tidal289 : Tidal_Fields;
        end case;
     end record;
 
     type Sub8_Kind is
       (Sub8_None, Sub8_Met, Sub8_Signal, Sub8_Met31, Sub8_Static200,
-       Sub8_Emma, Sub8_Water, Sub8_Signal40);
+       Sub8_Emma, Sub8_Water, Sub8_Signal40, Sub8_ExtStatic, Sub8_Vts,
+       Sub8_Weather, Sub8_WeatherWmo, Sub8_Area);
 
     type Bcast_Detail (Kind : Sub8_Kind := Sub8_None) is record
        case Kind is
@@ -440,6 +672,11 @@ package Ais_Spot.Decode is
           when Sub8_Emma      => Emma : Emma_Fields;
           when Sub8_Water     => Water : Water_Fields;
           when Sub8_Signal40  => Sig40 : Signal40_Fields;
+          when Sub8_ExtStatic => Ext : Ext_Static_Fields;
+          when Sub8_Vts       => Vts : Vts_Fields;
+          when Sub8_Weather   => Wx : Wx_Fields;
+          when Sub8_WeatherWmo => WxWmo : Wx_Wmo_Fields;
+          when Sub8_Area      => Area8 : Area_Fields;
        end case;
     end record;
 

@@ -58,6 +58,10 @@ package body Ais_Tests.Decode_Suite is
    procedure Test_Struct6 (T : in out Test_Cases.Test_Case'Class);
    procedure Test_Struct8 (T : in out Test_Cases.Test_Case'Class);
    procedure Test_Unknown (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Struct6_V3 (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Struct8_V3 (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Live_Corpus (T : in out Test_Cases.Test_Case'Class);
+   procedure Test_Overlong (T : in out Test_Cases.Test_Case'Class);
 
    overriding function Name (T : Test) return Message_String is
    begin
@@ -112,6 +116,14 @@ package body Ais_Tests.Decode_Suite is
         (T, Test_Struct8'Access, "structured type 8 goldens");
       Registration.Register_Routine
         (T, Test_Unknown'Access, "unknown DAC/FID stays envelope-only");
+      Registration.Register_Routine
+        (T, Test_Struct6_V3'Access, "structured type 6 v0.3 goldens");
+      Registration.Register_Routine
+        (T, Test_Struct8_V3'Access, "structured type 8 v0.3 goldens");
+      Registration.Register_Routine
+        (T, Test_Live_Corpus'Access, "live-corpus subtype lines");
+      Registration.Register_Routine
+        (T, Test_Overlong'Access, "overlong live frames");
    end Register_Tests;
 
    procedure Decode_Lines
@@ -1007,6 +1019,340 @@ package body Ais_Tests.Decode_Suite is
       Assert (Msg.B8.Detail.Kind = Sub8_None, "u8 multi detail none");
       Assert (Msg.B8.Data (2) = 16#02#, "u8 multi data 2");
    end Test_Unknown;
+
+   procedure Test_Struct6_V3 (T : in out Test_Cases.Test_Case'Class) is
+      Msg : Decoded_Message;
+   begin
+      --  DAC 1 FI 14 IMO236 tidal window (lat first, 93-bit points).
+      Check_Ok
+        ("!AIVDM,1,1,,A,65MwmnEGOuMb04qWPREA3pwhP5?<e;@t4Bf2O7ulHl1siO:0,5*73",
+         Msg, 6, T);
+      Assert (Msg.B6.Dac = 1, "t14 dac");
+      Assert (Msg.B6.Fid = 14, "t14 fid");
+      Assert (Msg.B6.Structured, "t14 structured");
+      Assert (Msg.B6.Detail.Kind = Sub6_Tidal, "t14 kind");
+      Assert (not Msg.B6.Detail.Tidal.Imo289, "t14 layout");
+      Assert (Msg.B6.Detail.Tidal.Month = 6, "t14 month");
+      Assert (Msg.B6.Detail.Tidal.Day = 15, "t14 day");
+      Assert (Msg.B6.Detail.Tidal.Count = 2, "t14 count");
+      Assert (Msg.B6.Detail.Tidal.Points (1).Lat = 2_250_000, "t14 p1 lat");
+      Assert (Msg.B6.Detail.Tidal.Points (1).Lon = -7_344_000, "t14 p1 lon");
+      Assert (Msg.B6.Detail.Tidal.Points (1).From_Hour = 10, "t14 from h");
+      Assert (Msg.B6.Detail.Tidal.Points (1).From_Minute = 30, "t14 from m");
+      Assert (Msg.B6.Detail.Tidal.Points (1).To_Hour = 12, "t14 to h");
+      Assert (Msg.B6.Detail.Tidal.Points (1).To_Minute = 45, "t14 to m");
+      Assert (Msg.B6.Detail.Tidal.Points (1).Direction = 90, "t14 dir");
+      Assert (Msg.B6.Detail.Tidal.Points (1).Speed = 15, "t14 speed");
+      Assert (Msg.B6.Detail.Tidal.Points (2).Lat = 2_250_500, "t14 p2 lat");
+      Assert (Msg.B6.Detail.Tidal.Points (2).Lon = -7_344_500, "t14 p2 lon");
+      Assert (Msg.B6.Detail.Tidal.Points (2).Direction = 95, "t14 p2 dir");
+
+      --  DAC 1 FI 32 IMO289 tidal window (lon first, 88-bit points).
+      Check_Ok
+        ("!AIVDM,1,1,,A,65MwmnIGOuM`061hwC;@0=fr42ao;1D,1*4B", Msg, 6, T);
+      Assert (Msg.B6.Fid = 32, "t32 fid");
+      Assert (Msg.B6.Detail.Kind = Sub6_Tidal289, "t32 kind");
+      Assert (Msg.B6.Detail.Tidal289.Imo289, "t32 layout");
+      Assert (Msg.B6.Detail.Tidal289.Month = 7, "t32 month");
+      Assert (Msg.B6.Detail.Tidal289.Count = 1, "t32 count");
+      Assert (Msg.B6.Detail.Tidal289.Points (1).Lon = -734_400, "t32 lon");
+      Assert (Msg.B6.Detail.Tidal289.Points (1).Lat = 225_000, "t32 lat");
+      Assert (Msg.B6.Detail.Tidal289.Points (1).From_Hour = 8, "t32 from h");
+      Assert (Msg.B6.Detail.Tidal289.Points (1).To_Minute = 55, "t32 to m");
+      Assert (Msg.B6.Detail.Tidal289.Points (1).Direction = 88, "t32 dir");
+      Assert (Msg.B6.Detail.Tidal289.Points (1).Speed = 42, "t32 speed");
+
+      --  DAC 1 FI 23 area notice, addressed (circle + text subareas).
+      Check_Ok
+        ("!AIVDM,1,1,,A,65MwmnMGOuM`05L0AC?Dt03h423mPGhPQ1u000:8Bd:TW08NfM110,1*0D",
+         Msg, 6, T);
+      Assert (Msg.B6.Fid = 23, "area23 fid");
+      Assert (Msg.B6.Detail.Kind = Sub6_Area, "area23 kind");
+      Assert (Msg.B6.Detail.Area.Linkage = 1, "area23 linkage");
+      Assert (Msg.B6.Detail.Area.Notice = 10, "area23 notice");
+      Assert (Msg.B6.Detail.Area.Month = 6, "area23 month");
+      Assert (Msg.B6.Detail.Area.Day = 15, "area23 day");
+      Assert (Msg.B6.Detail.Area.Hour = 10, "area23 hour");
+      Assert (Msg.B6.Detail.Area.Minute = 30, "area23 minute");
+      Assert (Msg.B6.Detail.Area.Duration = 120, "area23 duration");
+      Assert (Msg.B6.Detail.Area.Count = 2, "area23 count");
+      Assert (Msg.B6.Detail.Area.Subareas (1).Shape = 0, "area23 s1 shape");
+      Assert (Msg.B6.Detail.Area.Subareas (1).Scale = 1, "area23 s1 scale");
+      Assert
+        (Msg.B6.Detail.Area.Subareas (1).Lon = 270_000, "area23 s1 lon");
+      Assert
+        (Msg.B6.Detail.Area.Subareas (1).Lat = 3_114_000, "area23 s1 lat");
+      Assert
+        (Msg.B6.Detail.Area.Subareas (1).Precision = 4, "area23 s1 prec");
+      Assert
+        (Msg.B6.Detail.Area.Subareas (1).Radius = 500, "area23 s1 radius");
+      Assert (Msg.B6.Detail.Area.Subareas (2).Shape = 5, "area23 s2 shape");
+      Assert
+        (Msg.B6.Detail.Area.Subareas (2).Text_Len = 11, "area23 s2 text len");
+      Assert
+        (Msg.B6.Detail.Area.Subareas (2).Text
+           (1 .. Msg.B6.Detail.Area.Subareas (2).Text_Len) = "DIVERS DOWN",
+         "area23 s2 text");
+
+      --  DAC 1 FI 25 dangerous cargo, IMO289 layout.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65MwmnAGOuM`05UO@jFKP:P,4*0B", Msg, 6, T);
+      Assert (Msg.B6.Fid = 25, "dci289 fid");
+      Assert (Msg.B6.Detail.Kind = Sub6_Dci289, "dci289 kind");
+      Assert (Msg.B6.Detail.Dci289.Unit = 1, "dci289 unit");
+      Assert (Msg.B6.Detail.Dci289.Amount = 500, "dci289 amount");
+      Assert (Msg.B6.Detail.Dci289.Count = 2, "dci289 count");
+      Assert (Msg.B6.Detail.Dci289.Cargos (1).Code = 3, "dci289 c1 code");
+      Assert
+        (Msg.B6.Detail.Dci289.Cargos (1).Subtype_Code = 1_203, "dci289 c1 sub");
+      Assert (Msg.B6.Detail.Dci289.Cargos (2).Code = 7, "dci289 c2 code");
+      Assert
+        (Msg.B6.Detail.Dci289.Cargos (2).Subtype_Code = 42, "dci289 c2 sub");
+
+      --  DAC 1 FI 28 route information, addressed.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65MwmnEGOuM`05h2B9WbN09H408?F0;p@@v?t804Bb80,5*05",
+         Msg, 6, T);
+      Assert (Msg.B6.Fid = 28, "route fid");
+      Assert (Msg.B6.Detail.Kind = Sub6_Route, "route kind");
+      Assert (Msg.B6.Detail.Route.Linkage = 9, "route linkage");
+      Assert (Msg.B6.Detail.Route.Sender = 1, "route sender");
+      Assert (Msg.B6.Detail.Route.Route_Type = 2, "route type");
+      Assert (Msg.B6.Detail.Route.Month = 6, "route month");
+      Assert (Msg.B6.Detail.Route.Day = 15, "route day");
+      Assert (Msg.B6.Detail.Route.Duration = 600, "route duration");
+      Assert (Msg.B6.Detail.Route.Waycount = 2, "route waycount");
+      Assert (Msg.B6.Detail.Route.Count = 2, "route count");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (1).Lon = 270_000, "route w1 lon");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (1).Lat = 3_114_000, "route w1 lat");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (2).Lon = -7_344_000, "route w2 lon");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (2).Lat = 2_250_000, "route w2 lat");
+
+      --  DAC 1 FI 30 text description, addressed.
+      Check_Ok
+        ("!AIVDM,1,1,,A,65MwmnIGOuM`05pC@QDU28=H3l1CP,4*35", Msg, 6, T);
+      Assert (Msg.B6.Fid = 30, "text30 fid");
+      Assert (Msg.B6.Detail.Kind = Sub6_Text, "text30 kind");
+      Assert (Msg.B6.Detail.Txt.Linkage = 77, "text30 linkage");
+      Assert (Msg.B6.Detail.Txt.Text_Len = 12, "text30 len");
+      Assert
+        (Msg.B6.Detail.Txt.Text (1 .. Msg.B6.Detail.Txt.Text_Len) =
+           "BERTH 5 OPEN",
+         "text30 text");
+   end Test_Struct6_V3;
+
+   procedure Test_Struct8_V3 (T : in out Test_Cases.Test_Case'Class) is
+      Msg : Decoded_Message;
+   begin
+      --  DAC 1 FI 15 extended ship static (IMO236, fixed 72 bits).
+      Check_Ok ("!AIVDM,1,1,,A,85Mwmn@0Ciu0,0*0D", Msg, 8, T);
+      Assert (Msg.B8.Dac = 1, "ext15 dac");
+      Assert (Msg.B8.Fid = 15, "ext15 fid");
+      Assert (Msg.B8.Structured, "ext15 structured");
+      Assert (Msg.B8.Detail.Kind = Sub8_ExtStatic, "ext15 kind");
+      Assert (Msg.B8.Detail.Ext.Airdraught = 250, "ext15 airdraught");
+
+      --  DAC 1 FI 17 VTS synthetic targets (two targets).
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn@0D@01GOuMd29E4<Op@1Kb0i0004eJ70RF?S7uTi3bh?,0*66",
+         Msg, 8, T);
+      Assert (Msg.B8.Fid = 17, "vts fid");
+      Assert (Msg.B8.Detail.Kind = Sub8_Vts, "vts kind");
+      Assert (Msg.B8.Detail.Vts.Count = 2, "vts count");
+      Assert (Msg.B8.Detail.Vts.Targets (1).Id_Type = 0, "vts t1 idtype");
+      Assert
+        (Msg.B8.Detail.Vts.Targets (1).Id = 366_999_003, "vts t1 id");
+      Assert (Msg.B8.Detail.Vts.Targets (1).Lat = 2_250_000, "vts t1 lat");
+      Assert (Msg.B8.Detail.Vts.Targets (1).Lon = -7_344_000, "vts t1 lon");
+      Assert (Msg.B8.Detail.Vts.Targets (1).Course = 91, "vts t1 course");
+      Assert (Msg.B8.Detail.Vts.Targets (1).Second = 42, "vts t1 second");
+      Assert (Msg.B8.Detail.Vts.Targets (1).Speed = 12, "vts t1 speed");
+      Assert (Msg.B8.Detail.Vts.Targets (2).Id_Type = 1, "vts t2 idtype");
+      Assert (Msg.B8.Detail.Vts.Targets (2).Id = 1_234_567, "vts t2 id");
+      Assert (Msg.B8.Detail.Vts.Targets (2).Course = 270, "vts t2 course");
+      Assert (Msg.B8.Detail.Vts.Targets (2).Speed = 15, "vts t2 speed");
+
+      --  DAC 1 FI 21 weather from ship, non-WMO variant.
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn@0EB1rBRIarbQ44444444447ljl03KfQrWRrJa:7=Hi;5j@<iPDTA@,0*72",
+         Msg, 8, T);
+      Assert (Msg.B8.Fid = 21, "wx fid");
+      Assert (Msg.B8.Detail.Kind = Sub8_Weather, "wx kind");
+      Assert (Msg.B8.Detail.Wx.Location_Len = 10, "wx location len");
+      Assert
+        (Msg.B8.Detail.Wx.Location (1 .. Msg.B8.Detail.Wx.Location_Len) =
+           "PORTSMOUTH",
+         "wx location");
+      Assert (Msg.B8.Detail.Wx.Lon = -734_400, "wx lon");
+      Assert (Msg.B8.Detail.Wx.Lat = 225_000, "wx lat");
+      Assert (Msg.B8.Detail.Wx.Day = 15, "wx day");
+      Assert (Msg.B8.Detail.Wx.Hour = 10, "wx hour");
+      Assert (Msg.B8.Detail.Wx.Minute = 30, "wx minute");
+      Assert (Msg.B8.Detail.Wx.Weather = 2, "wx weather");
+      Assert (Msg.B8.Detail.Wx.Vis_Limit, "wx vis limit");
+      Assert (Msg.B8.Detail.Wx.Visibility = 105, "wx visibility");
+      Assert (Msg.B8.Detail.Wx.Humidity = 85, "wx humidity");
+      Assert (Msg.B8.Detail.Wx.Wind_Speed = 18, "wx wind speed");
+      Assert (Msg.B8.Detail.Wx.Wind_Dir = 270, "wx wind dir");
+      Assert (Msg.B8.Detail.Wx.Pressure = 214, "wx pressure");
+      Assert (Msg.B8.Detail.Wx.Press_Trend = 3, "wx trend");
+      Assert (Msg.B8.Detail.Wx.Air_Temp = 150, "wx air temp");
+      Assert (Msg.B8.Detail.Wx.Water_Temp = 185, "wx water temp");
+      Assert (Msg.B8.Detail.Wx.Wave_Period = 8, "wx wave period");
+      Assert (Msg.B8.Detail.Wx.Wave_Height = 25, "wx wave height");
+      Assert (Msg.B8.Detail.Wx.Wave_Dir = 280, "wx wave dir");
+      Assert (Msg.B8.Detail.Wx.Swell_Height = 20, "wx swell height");
+      Assert (Msg.B8.Detail.Wx.Swell_Dir = 290, "wx swell dir");
+      Assert (Msg.B8.Detail.Wx.Swell_Period = 10, "wx swell period");
+
+      --  DAC 1 FI 21 weather from ship, WMO variant.
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn@0EI4G4`qSm>liK1`:4N13L737B@Aa5Je1THU7b3:3k3577<@af@aS,0*51",
+         Msg, 8, T);
+      Assert (Msg.B8.Detail.Kind = Sub8_WeatherWmo, "wxw kind");
+      Assert (Msg.B8.Detail.WxWmo.Lon = 8_750, "wxw lon");
+      Assert (Msg.B8.Detail.WxWmo.Lat = 4_750, "wxw lat");
+      Assert (Msg.B8.Detail.WxWmo.Month = 6, "wxw month");
+      Assert (Msg.B8.Detail.WxWmo.Day = 15, "wxw day");
+      Assert (Msg.B8.Detail.WxWmo.Hour = 10, "wxw hour");
+      Assert (Msg.B8.Detail.WxWmo.Minute = 3, "wxw minute");
+      Assert (Msg.B8.Detail.WxWmo.Course = 90, "wxw course");
+      Assert (Msg.B8.Detail.WxWmo.Speed = 12, "wxw speed");
+      Assert (Msg.B8.Detail.WxWmo.Heading = 45, "wxw heading");
+      Assert (Msg.B8.Detail.WxWmo.Pressure = 1_050, "wxw pressure");
+      Assert (Msg.B8.Detail.WxWmo.Press_Delta = 40, "wxw pdelta");
+      Assert (Msg.B8.Detail.WxWmo.True_Wind_Dir = 60, "wxw twdir");
+      Assert (Msg.B8.Detail.WxWmo.Rel_Wind_Speed = 7, "wxw rwspeed");
+      Assert (Msg.B8.Detail.WxWmo.Max_Gust_Dir = 58, "wxw gust dir");
+      Assert (Msg.B8.Detail.WxWmo.Air_Temp = 288, "wxw air temp");
+      Assert (Msg.B8.Detail.WxWmo.Sea_Temp = 290, "wxw sea temp");
+      Assert (Msg.B8.Detail.WxWmo.Visibility = 45, "wxw visibility");
+      Assert (Msg.B8.Detail.WxWmo.Weather = 180, "wxw weather");
+      Assert (Msg.B8.Detail.WxWmo.Cloud_Base = 25, "wxw cloud base");
+      Assert (Msg.B8.Detail.WxWmo.Swell_Height_2 = 12, "wxw swell2 h");
+      Assert (Msg.B8.Detail.WxWmo.Ice_Deposit = 33, "wxw ice deposit");
+      Assert (Msg.B8.Detail.WxWmo.Ice_Bearing = 3, "wxw ice bearing");
+
+      --  DAC 1 FI 22 area notice, broadcast (sector subarea).
+      Check_Ok
+        ("!AIVDM,1,1,,A,85Mwmn@0EP2><uH007RP8?F1O223;f5b7,0*7E", Msg, 8, T);
+      Assert (Msg.B8.Fid = 22, "area22 fid");
+      Assert (Msg.B8.Detail.Kind = Sub8_Area, "area22 kind");
+      Assert (Msg.B8.Detail.Area8.Linkage = 2, "area22 linkage");
+      Assert (Msg.B8.Detail.Area8.Notice = 28, "area22 notice");
+      Assert (Msg.B8.Detail.Area8.Count = 1, "area22 count");
+      Assert (Msg.B8.Detail.Area8.Subareas (1).Shape = 2, "area22 shape");
+      Assert (Msg.B8.Detail.Area8.Subareas (1).Scale = 2, "area22 scale");
+      Assert
+        (Msg.B8.Detail.Area8.Subareas (1).Radius = 750, "area22 radius");
+      Assert
+        (Msg.B8.Detail.Area8.Subareas (1).Left_Bound = 45, "area22 left");
+      Assert
+        (Msg.B8.Detail.Area8.Subareas (1).Right_Bound = 135, "area22 right");
+   end Test_Struct8_V3;
+
+   procedure Test_Live_Corpus (T : in out Test_Cases.Test_Case'Class) is
+      Msg : Decoded_Message;
+   begin
+      --  gpsd sample.aivdm (real feed): DAC 1 FI 28 route, 259 bits.
+      Check_Ok
+        ("!AIVDM,1,1,,B,63KIkj0o4d5005hCDFcfN02lv78`d29etl3TQ3i4mqP0,5*0A",
+         Msg, 6, T);
+      Assert (Msg.B6.Fid = 28, "live route fid");
+      Assert (Msg.B6.Detail.Kind = Sub6_Route, "live route kind");
+      Assert (Msg.B6.Detail.Route.Linkage = 77, "live route linkage");
+      Assert (Msg.B6.Detail.Route.Sender = 2, "live route sender");
+      Assert (Msg.B6.Detail.Route.Route_Type = 5, "live route type");
+      Assert (Msg.B6.Detail.Route.Month = 10, "live route month");
+      Assert (Msg.B6.Detail.Route.Day = 23, "live route day");
+      Assert (Msg.B6.Detail.Route.Duration = 180, "live route duration");
+      Assert (Msg.B6.Detail.Route.Waycount = 31, "live route raw waycount");
+      Assert (Msg.B6.Detail.Route.Count = 2, "live route count");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (1).Lon = 14_963_040,
+         "live route w1 lon");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (1).Lat = 36_101_940,
+         "live route w1 lat");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (2).Lon = 14_976_060,
+         "live route w2 lon");
+      Assert
+        (Msg.B6.Detail.Route.Waypoints (2).Lat = 36_093_120,
+         "live route w2 lat");
+
+      --  gpsd sample.aivdm: DAC 1 FI 30 text, 168-bit short form.
+      Check_Ok
+        ("!AIVDM,1,1,,B,6h2E3MPr<buN05p0J00000000000,0*0A", Msg, 6, T);
+      Assert (Msg.B6.Fid = 30, "live text fid");
+      Assert (Msg.B6.Detail.Kind = Sub6_Text, "live text kind");
+      Assert (Msg.B6.Detail.Txt.Linkage = 1, "live text linkage");
+      Assert (Msg.B6.Detail.Txt.Text_Len = 1, "live text len");
+      Assert (Msg.B6.Detail.Txt.Text (1) = '(', "live text char");
+
+      --  gpsd sample.aivdm: DAC 1 FI 14 at 168 bits is shorter than
+      --  one IMO236 tidal point (190 bits), so it stays envelope-only.
+      Check_Ok
+        ("!AIVDM,1,1,,A,6h2E:81>NmKC04p0J<000?vv20Ru,0*31", Msg, 6, T);
+      Assert (Msg.B6.Dac = 1, "live t14 dac");
+      Assert (Msg.B6.Fid = 14, "live t14 fid");
+      Assert (not Msg.B6.Structured, "live t14 unstructured");
+      Assert (Msg.B6.Detail.Kind = Sub6_None, "live t14 detail none");
+   end Test_Live_Corpus;
+
+   procedure Test_Overlong (T : in out Test_Cases.Test_Case'Class) is
+      pragma Unreferenced (T);
+      Msg : Decoded_Message;
+      Error : Error_Kind;
+   begin
+      --  Live-corpus overlong frames beyond the documented tolerance
+      --  stay fail-closed: type 15 at 168 (canonical 160), type 16 at
+      --  168 (canonical 144), type 20 at 186 and 162 (canonical 160).
+      Decode_Lines
+        ("!AIVDM,1,1,,A,?39a?2PjKFFPD01o:Gq1igvp2<3w,0*0B",
+         "", False, Msg, Error);
+      Assert (Error = Bad_Length, "type 15 overlong rejected");
+      Decode_Lines
+        ("!AIVDM,1,1,,B,@6STUk004lQ206bCKNOBAb6SJ@5s,0*74",
+         "", False, Msg, Error);
+      Assert (Error = Bad_Length, "type 16 overlong rejected");
+      Decode_Lines
+        ("!AIVDM,1,1,,2,D02E34iFTg6D000000000000002gjG2,0*75",
+         "", False, Msg, Error);
+      Assert (Error = Bad_Length, "type 20 186 rejected");
+      Decode_Lines
+        ("!AIVDM,1,1,,2,D02=VVA8`N?`>4N01L=Nfp1>AA0,0*75",
+         "", False, Msg, Error);
+      Assert (Error = Bad_Length, "type 20 162 rejected");
+
+      --  Tolerated overlong forms: type 27 keeps the first 96 bits of
+      --  a 168-bit live frame; type 5 accepts the 424-bit dte/spare
+      --  form; type 8 keeps a 566-bit multi-part envelope.
+      Decode_Lines
+        ("!AIVDM,1,1,,B,KC5E2b@U19PFdLbMuc5=ROv62<7m,0*16",
+         "", False, Msg, Error);
+      Assert (Error = None, "type 27 168 decodes");
+      Assert (Msg.Kind = 27, "type 27 kind");
+      Assert (Msg.Bit_Length = 168, "type 27 length kept");
+      Decode_Lines
+        ("!AIVDM,2,1,1,A,55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8,0*1C",
+         "!AIVDM,2,2,1,A,88888888880,2*25", True, Msg, Error);
+      Assert (Error = None, "type 5 424 decodes");
+      Assert (Msg.Kind = 5, "type 5 kind");
+      Assert (Msg.Bit_Length = 424, "type 5 length kept");
+      Decode_Lines3
+        ("!AIVDM,3,1,7,A,85Mwp=iKfGwushJ?gNlt2QU3osVGe:4?cNhQqf2VH8t,0*08",
+         "!AIVDM,3,2,7,A,?A;J6b7AwuiqIGLeNiKCPDR7HQR<u;TTFufegr>kCSF,0*41",
+         "!AIVDM,3,3,7,A,Uq:1Kk`e8,4*27", Msg, Error);
+      Assert (Error = None, "type 8 566 decodes");
+      Assert (Msg.Kind = 8, "type 8 kind");
+      Assert (Msg.Bit_Length = 566, "type 8 length kept");
+      Assert (not Msg.B8.Structured, "type 8 566 envelope-only");
+   end Test_Overlong;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is
       use AUnit.Test_Suites;

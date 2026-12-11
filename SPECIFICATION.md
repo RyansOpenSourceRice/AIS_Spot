@@ -1,4 +1,4 @@
-# SPECIFICATION — ais_spot v0.1.0
+# SPECIFICATION — ais_spot v0.3.0
 
 Authoritative behavioral contract. `DESIGN.md` explains why; this file says what.
 
@@ -7,7 +7,9 @@ Authoritative behavioral contract. `DESIGN.md` explains why; this file says what
 Decode-only AIS library over NMEA AIVDM/AIVDO, ITU-R M.1371 messages
 1-27. Root package `Ais_Spot`, crate/GPR `ais_spot`, dependency
 `spark_bits` (git pin). No encoders, no I/O, no state across messages
-beyond one pending reassembly group.
+beyond one pending reassembly group; the optional
+`Ais_Spot.Static_Cache` package adds a caller-owned 24A/24B join
+store (section 5), never implicit global state.
 
 ## 2. NMEA layer (`Ais_Spot.Nmea.Parse_Line`)
 
@@ -71,7 +73,72 @@ beyond one pending reassembly group.
 - Unavailable markers are exposed raw (SOG 1023, lon 181°, lat 91°,
   COG 3600, heading 511, timestamp 60).
 
-## 5. Errors
+### 4.1 Structured type 6/8 subtypes
+
+`B6`/`B8` always carry the raw envelope (`Dac`, `Fid`, `Data_Bits`,
+`Data`). For the layouts below the envelope is additionally decoded
+into `Detail` and `Structured = True`; every decoded element must be
+present in full, otherwise the envelope stays raw (`Structured =
+False`, `Detail.Kind = Sub6_None` / `Sub8_None`). Trailing spare bits
+up to the next element boundary are skipped, never interpreted.
+
+| Msg | DAC/FID | Layout | Accepted bits |
+|---|---|---|---|
+| 6 | 1/12 | DCI (IMO236) | 144, 360 |
+| 6 | 1/14 | tidal window (IMO236, latitude first) | 190-376 |
+| 6 | 1/16 | persons on board | 104, 289 |
+| 6 | 1/18 | clearance time | 168-1008 |
+| 6 | 1/20 | berthing | 360-1008 |
+| 6 | 1/23 | area notice addressed | 230-1008 |
+| 6 | 1/25 | DCI (IMO289) | 117-576 |
+| 6 | 1/28 | route information addressed | 204-1008 |
+| 6 | 1/30 | text description addressed | 104-1008 |
+| 6 | 1/32 | tidal window (IMO289, longitude first) | 185-362 |
+| 6 | 200/21 | ETA | 243-248 |
+| 6 | 200/22 | RTA | 230-232 |
+| 6 | 200/55 | persons (inland) | 168 |
+| 6 | 235,250/10 | AtoN monitoring | 136 |
+| 8 | 1/11 | met/hydro (IMO236) | 346-352 |
+| 8 | 1/15 | extended ship static (IMO236) | 67-72 |
+| 8 | 1/17 | VTS synthetic targets | 178-1008 |
+| 8 | 1/19 | marine traffic signal | 258-1008 |
+| 8 | 1/21 | weather from ship | 360 |
+| 8 | 1/22 | area notice broadcast | 198-1008 |
+| 8 | 1/31 | met/hydro (IMO289) | 368 |
+| 8 | 200/10 | inland ship static | 168-424 |
+| 8 | 200/23 | EMMA warning | 256 |
+| 8 | 200/24 | water levels | 168 |
+| 8 | 200/40 | signal station | 168 |
+
+Element sizes: tidal IMO236 93 bits, tidal IMO289 88 bits, area
+sub-area 87 bits (3-bit shape + 84-bit payload), DCI289 cargo 17
+bits, route waypoint 55 bits, VTS target 122 bits. Counts are
+`min(capacity, floor(available / element))`; capacities are 3 tidal
+points, 10 sub-areas, 28 cargoes, 16 waypoints, 4 VTS targets.
+Area sub-area shapes 0-2 (circle/rectangle/sector) expose scale,
+signed lon/lat, precision and shape fields; 3-4 expose four
+bearing/distance pairs; 5 exposes 14 characters of text; 6-7 and
+out-of-range shapes are kept with `Shape` only. Weather FI 21
+selects the non-WMO (`Sub8_Weather`) or WMO (`Sub8_WeatherWmo`)
+record from bit 56. All values are raw AIS integers; the AIVDM
+reference scaling notes apply to consumers.
+
+## 5. Static-data cache (`Ais_Spot.Static_Cache`)
+
+- `Max_Entries = 32`, fixed array, no heap. `Observe` ignores any
+  message whose `Status /= None` or whose `Kind /= 24`.
+- One entry per MMSI. A 24A (part 0) stores name; a 24B (part 1)
+  stores callsign, ship type, dimensions, or the auxiliary
+  mothership. Arrival order does not matter; a later part updates
+  only its own fields and preserves the other part.
+- Entries are appended until full, then replaced round-robin from
+  `Next_Slot` (1, 2, ... 32, 1, ...). Replacement resets the entry
+  before filling the new MMSI.
+- `Lookup` returns the merged entry, or a default (`Present =
+  False`) entry when absent; `Known` is its predicate. No
+  exceptions and no hidden state outside the caller's `Cache`.
+
+## 6. Errors
 
 `Error_Kind`: None, Truncated, Bad_Char, Bad_Checksum, Bad_Sentence,
 Bad_Reassembly, Bad_Length, Unsupported. `Parse_Message` is a function
@@ -81,17 +148,18 @@ no discriminant check is needed). On error the result is Kind 1 and
 zeroed; check `Status` before reading Kind-specific components. No
 exceptions on any API path.
 
-## 6. Verification
+## 7. Verification
 
-`alr build`, `alr test` (AUnit: 52 checks — NMEA, reassembly, one
-vector per type 1-27, DAC/FID-structured 6/8 goldens, live-corpus
-unknown triples), `examples.gpr`,
+`alr build`, `alr test` (AUnit: 61 checks — NMEA, reassembly, one
+vector per type 1-27, DAC/FID-structured 6/8 goldens including the
+v0.3 subtype set, live-corpus subtype and overlong-frame lines,
+and the 24A/24B cache), `examples.gpr`,
 `gnatprove --mode=silver --level=2 --checks-as-errors=on` with zero
-unproved checks.
+unproved checks (1707 checks at this release).
 
-## 7. Public API stability
+## 8. Public API stability
 
 `Ais_Spot`, `Ais_Spot.Nmea`, `Ais_Spot.Reassemble`, `Ais_Spot.Text`,
-`Ais_Spot.Decode` and their record layouts are the SemVer-covered
-surface. Adding message detail is MINOR; changing accepted lengths or
-record shapes is MAJOR.
+`Ais_Spot.Decode`, `Ais_Spot.Static_Cache` and their record layouts
+are the SemVer-covered surface. Adding message detail is MINOR;
+changing accepted lengths or record shapes is MAJOR.
